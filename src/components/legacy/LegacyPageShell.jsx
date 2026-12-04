@@ -1,6 +1,7 @@
 import LegacyFooter from './LegacyFooter';
 import LegacyHeader from './LegacyHeader';
 import LegacyNav from './LegacyNav';
+import FloatingFeedbackWidget from './FloatingFeedbackWidget';
 import useLegacyCss from './useLegacyCss';
 
 export default function LegacyPageShell({ title, icon, children, className = '', extraCss = [], noHeading = false }) {
@@ -22,6 +23,7 @@ export default function LegacyPageShell({ title, icon, children, className = '',
         </section>
       )}
       <LegacyFooter />
+      <FloatingFeedbackWidget />
     </div>
   );
 }

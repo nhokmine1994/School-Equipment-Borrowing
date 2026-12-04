@@ -701,6 +701,45 @@ switch ($action) {
         $news = json_decode((string) file_get_contents($newsPath), true);
         seb_json_response(['ok' => true, 'news' => is_array($news) ? $news : []]);
 
+    case 'report_bug':
+    case 'report_damage':
+        $body = seb_read_json_body();
+        $reporter = trim((string) ($user['username'] ?? 'khach'));
+        $page = trim((string) ($body['page'] ?? ''));
+        $desc = trim((string) ($body['description'] ?? ''));
+        if ($desc === '') {
+            seb_json_response(['ok' => false, 'error' => 'Vui lòng nhập nội dung mô tả.'], 422);
+        }
+        if ($action === 'report_damage') {
+            $deviceLabel = trim((string) ($body['device'] ?? 'Thiết bị'));
+            $notifTitle = 'Báo hỏng thiết bị: ' . $deviceLabel;
+            $notifBody = '[' . $reporter . '] ' . $desc;
+            if (!empty($conn) && function_exists('sqlsrv_query')) {
+                @sqlsrv_query(
+                    $conn,
+                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'damage', ?, ?, 'admin_bao_tri.php', GETDATE(), 0)",
+                    [$notifTitle, $notifBody]
+                );
+            }
+            $logLine = date('Y-m-d H:i:s') . " | DAMAGE | {$reporter} | {$deviceLabel} | {$desc}\n";
+            @file_put_contents(dirname(__DIR__) . '/logs/damage_reports.log', $logLine, FILE_APPEND);
+            seb_json_response(['ok' => true, 'message' => 'Đã gửi báo hỏng thiết bị tới quản trị viên!']);
+        } else {
+            $bugTitle = trim((string) ($body['title'] ?? 'Phản hồi lỗi'));
+            $notifTitle = 'Báo lỗi: ' . $bugTitle;
+            $notifBody = '[' . $reporter . ' @ ' . $page . '] ' . $desc;
+            if (!empty($conn) && function_exists('sqlsrv_query')) {
+                @sqlsrv_query(
+                    $conn,
+                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'bug', ?, ?, 'admin_panel.php', GETDATE(), 0)",
+                    [$notifTitle, $notifBody]
+                );
+            }
+            $logLine = date('Y-m-d H:i:s') . " | BUG | {$reporter} | {$page} | {$bugTitle} | {$desc}\n";
+            @file_put_contents(dirname(__DIR__) . '/logs/bug_reports.log', $logLine, FILE_APPEND);
+            seb_json_response(['ok' => true, 'message' => 'Cảm ơn bạn! Phản hồi lỗi đã được gửi thành công.']);
+        }
+
     case 'team_members':
         $teamPath = dirname(__DIR__) . '/data/team.json';
         if (!is_file($teamPath)) {
