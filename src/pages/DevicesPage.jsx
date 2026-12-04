@@ -22,6 +22,7 @@ export default function DevicesPage() {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [activeDevice, setActiveDevice] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -170,6 +171,7 @@ export default function DevicesPage() {
                     className="device-image"
                     style={{ cursor: 'pointer' }}
                     title="Nhấn để xem cấu hình chi tiết"
+                    onClick={() => setActiveDevice(device)}
                   >
                     <img
                       src={assetPath(device.image) || placeholder(device.id)}
@@ -179,7 +181,13 @@ export default function DevicesPage() {
                     />
                   </div>
                   <div className="device-info">
-                    <h3 style={{ cursor: 'pointer', color: '#2563eb', transition: 'color 0.2s' }}>{device.name}</h3>
+                    <h3
+                      style={{ cursor: 'pointer', color: '#2563eb', transition: 'color 0.2s' }}
+                      title="Nhấn để xem thông tin chi tiết"
+                      onClick={() => setActiveDevice(device)}
+                    >
+                      {device.name}
+                    </h3>
                     <p><strong>ID thiết bị:</strong> {device.id}</p>
                     <p><strong>Số lượng:</strong> {device.quantity || '---'}</p>
                     <p><strong>Môn học:</strong> {device.subject || 'Chung'}</p>
@@ -209,6 +217,73 @@ export default function DevicesPage() {
           ) : null}
         </main>
       </div>
+
+      {activeDevice ? (
+        <div
+          className="maint-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={(event) => { if (event.target === event.currentTarget) setActiveDevice(null); }}
+        >
+          <div className="maint-modal-dialog" style={{ maxWidth: 600 }}>
+            <div className="maint-modal-head">
+              <span className="maint-modal-badge"><i className="fas fa-box-open" /></span>
+              <div className="maint-modal-titles">
+                <p className="maint-modal-kicker">Thông tin chi tiết thiết bị</p>
+                <h2 className="maint-modal-title">{activeDevice.name}</h2>
+              </div>
+              <button type="button" className="maint-modal-close" aria-label="Đóng" onClick={() => setActiveDevice(null)}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="maint-modal-body">
+              <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+                <img
+                  src={assetPath(activeDevice.image) || placeholder(activeDevice.id)}
+                  alt={activeDevice.name}
+                  style={{ width: 180, height: 180, objectFit: 'cover', borderRadius: 12, border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', flexShrink: 0 }}
+                  onError={(event) => { event.currentTarget.src = placeholder('No Image'); }}
+                />
+                <div style={{ flex: 1, minWidth: 220, display: 'grid', gap: 8, alignContent: 'start', fontSize: 14, color: '#334155' }}>
+                  <div><strong>Mã thiết bị:</strong> {activeDevice.id}</div>
+                  <div><strong>Danh mục:</strong> {activeDevice.category || 'Khác'}</div>
+                  <div><strong>Môn học:</strong> {activeDevice.subject || 'Chung'}</div>
+                  <div><strong>Số lượng còn:</strong> {activeDevice.quantity ?? 0}</div>
+                  <div>
+                    <strong>Trạng thái:</strong>{' '}
+                    <span className={`status ${isUnavailable(activeDevice) ? 'unavailable' : 'available'}`}>
+                      {activeDevice.status}
+                    </span>
+                  </div>
+                  {activeDevice.description ? (
+                    <div><strong>Thông tin kỹ thuật:</strong> {activeDevice.description}</div>
+                  ) : null}
+                  {activeDevice.accessories || activeDevice.phuKien ? (
+                    <div><strong>Phụ kiện đi kèm:</strong> {activeDevice.accessories || activeDevice.phuKien}</div>
+                  ) : null}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
+                <button
+                  type="button"
+                  className="btn-add"
+                  onClick={() => { addPersonal(activeDevice); setActiveDevice(null); }}
+                >
+                  <i className="fas fa-plus" style={{ marginRight: 6 }} />Thêm vào kho cá nhân
+                </button>
+                <button
+                  type="button"
+                  className="btn-borrow"
+                  disabled={isUnavailable(activeDevice)}
+                  onClick={() => { borrow(activeDevice); setActiveDevice(null); }}
+                >
+                  <i className="fas fa-hand-holding" style={{ marginRight: 6 }} />{borrowButtonText(activeDevice)}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </LegacyPageShell>
   );
 }
