@@ -262,7 +262,7 @@ admin_render_nav('tin_tuc_page_news');
 admin_render_page_intro(
     'Đăng tin tức',
     'fa-newspaper',
-    'Thêm thông báo,bảo trì, sửa chữa hay cập nhật tin tức cho trang chủ.'
+    'Thêm thông báo, bảo trì, sửa chữa hay cập nhật tin tức cho trang chủ.'
 );
 ?>
 <?php if (!empty($message)): ?>
@@ -273,7 +273,7 @@ admin_render_page_intro(
   <div class="admin-card-head">
     <div>
       <h2 class="admin-card-title"><i class="fas fa-feather"></i> Soạn bài tin tức</h2>
-      <p class="admin-card-note">Cấu hình tiêu trạng là <code>Hiển thị</code> để tin có trên trang chủ. Một bài 5-6 đoạn. Riêng biệt mỗi ý có xuống dòng.</p>
+      <p class="admin-card-note">Cấu hình trạng thái là <code>Hiển thị</code> để tin xuất hiện trên trang chủ. Xuống dòng để tách từng đoạn.</p>
     </div>
   </div>
   <div class="admin-card-body">

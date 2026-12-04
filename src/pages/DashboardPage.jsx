@@ -41,14 +41,14 @@ export default function DashboardPage() {
     return () => { active = false; };
   }, []);
 
-  const total = Number(summary.total_devices || 0);
   const ready = Number(summary.ready_devices || 0);
   const borrowed = Number(summary.borrowed_devices || 0);
   const maint = Number(summary.maintenance_devices || 0);
+  const denom = ready + borrowed + maint;
 
-  const readyPct = total > 0 ? Math.round((ready / total) * 100) : 0;
-  const borrowedPct = total > 0 ? Math.round((borrowed / total) * 100) : 0;
-  const maintPct = total > 0 ? Math.round((maint / total) * 100) : 0;
+  const borrowedPct = denom > 0 ? Math.round((borrowed / denom) * 100) : 0;
+  const maintPct = denom > 0 ? Math.round((maint / denom) * 100) : 0;
+  const readyPct = denom > 0 ? Math.max(0, 100 - borrowedPct - maintPct) : 0;
 
   return (
     <LegacyPageShell title="Tổng quan hệ thống (Dashboard)" icon="fas fa-chart-line">

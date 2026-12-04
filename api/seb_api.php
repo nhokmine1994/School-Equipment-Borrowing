@@ -651,7 +651,7 @@ switch ($action) {
                     if (preg_match_all('/\[IMG:(https?:\/\/[^\]]+)\]/i', $rawNoiDung, $imgMatches)) {
                         $extractedImages = array_values(array_unique(array_map('trim', $imgMatches[1])));
                     }
-                    $noiDung = trim((string) preg_replace('/\[IMG:https?:\/\/[^\]]+\]\s*/i', '', $rawNoiDung));
+                    $noiDung = trim((string) preg_replace('/\[IMG:https?:\/\/[^\]]+\]\s*|\[\[IMAGE\]\]\s*/i', '', $rawNoiDung));
                     $items[] = [
                         'id' => (int) ($row['MaThongBao'] ?? 0),
                         'category' => $key,

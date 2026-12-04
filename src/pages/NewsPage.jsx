@@ -180,7 +180,7 @@ export default function NewsPage() {
                   </div>
                 ) : (
                   <div className={`news-card-img ${article.gradient ?? ''}`}>
-                    <i className={article.icon ?? 'fas fa-file-alt'} />
+                    <i className={article.icon?.startsWith('fa-') ? `fas ${article.icon}` : (article.icon || 'fas fa-newspaper')} />
                   </div>
                 )}
                 <div className="news-card-body">

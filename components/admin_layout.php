@@ -79,12 +79,12 @@ function admin_render_nav(string $active = ''): void
         $icon = htmlspecialchars($item[2], ENT_QUOTES, 'UTF-8');
         $isActive = ($active === $key) || ($active === 'tin_tuc_page_news' && $key === 'news');
         $class = 'admin-side-link' . ($isActive ? ' active' : '');
-        echo "<a class=\"{$class}\" href=\"{$href}\"><i class=\"fas {$icon}\" aria-hidden=\"true\"></i><span>{$label}</span></a>";
+        echo "<a class=\"{$class}\" href=\"{$href}\" aria-label=\"{$label}\" title=\"{$label}\"><i class=\"fas {$icon}\" aria-hidden=\"true\"></i><span>{$label}</span></a>";
     }
 
     echo '<div class="admin-sidebar-sep"></div>';
-    echo '<a class="admin-side-link" href="../index.php"><i class="fas fa-house" aria-hidden="true"></i><span>Về trang chủ</span></a>';
-    echo '<a class="admin-side-link admin-side-logout" href="admin_login.php?action=logout"><i class="fas fa-right-from-bracket" aria-hidden="true"></i><span>Đăng xuất</span></a>';
+    echo '<a class="admin-side-link" href="../index.php" aria-label="Về trang chủ" title="Về trang chủ"><i class="fas fa-house" aria-hidden="true"></i><span>Về trang chủ</span></a>';
+    echo '<a class="admin-side-link admin-side-logout" href="admin_login.php?action=logout" aria-label="Đăng xuất" title="Đăng xuất"><i class="fas fa-right-from-bracket" aria-hidden="true"></i><span>Đăng xuất</span></a>';
     echo '</nav></aside>';
     echo '<main class="admin-main-area">';
 }

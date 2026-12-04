@@ -349,6 +349,7 @@ export default function DevicesPage() {
                 <button
                   type="button"
                   className="btn-add"
+                  style={{ padding: '10px 16px', fontSize: 13.5 }}
                   onClick={() => { addPersonal(activeDevice); setActiveDevice(null); }}
                 >
                   Thêm vào kho cá nhân
@@ -356,6 +357,7 @@ export default function DevicesPage() {
                 <button
                   type="button"
                   className="btn-borrow"
+                  style={{ padding: '10px 18px', fontSize: 13.5 }}
                   disabled={isUnavailable(activeDevice)}
                   onClick={() => { borrow(activeDevice, borrowQty, borrowStart, borrowReturn); setActiveDevice(null); }}
                 >
