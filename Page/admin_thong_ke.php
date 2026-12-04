@@ -112,51 +112,72 @@ if ($viewStmt) {
     }
 }
 
-// 7. Xuất file thống kê (CSV UTF-8 BOM mở trực tiếp bằng Excel)
+// 7. Xuất file thống kê Excel thuần (.xlsx) định dạng chuyên nghiệp
 $exportType = trim((string) ($_GET['export'] ?? ''));
 if ($exportType !== '') {
-    header('Content-Type: text/csv; charset=UTF-8');
+    require_once __DIR__ . '/../components/excel_template_helper.php';
     $safeName = preg_replace('/[^a-z0-9_-]/i', '', $exportType);
-    header('Content-Disposition: attachment; filename="thong_ke_' . $safeName . '_' . date('Ymd') . '.csv"');
-    $out = fopen('php://output', 'w');
-    fwrite($out, "\xEF\xBB\xBF");
+    $fileName = 'BaoCao_' . $safeName . '_' . date('Ymd') . '.xlsx';
 
     if ($exportType === 'inventory') {
-        fputcsv($out, ['Chỉ tiêu tình trạng kho', 'Số lượng']);
-        fputcsv($out, ['Tổng thiết bị trong kho', $totalDevices]);
-        fputcsv($out, ['Sẵn sàng sử dụng', $healthStats['ready']]);
-        fputcsv($out, ['Đang bảo trì', $healthStats['maintenance']]);
-        fputcsv($out, ['Hỏng / Cần sửa', $healthStats['broken']]);
+        seb_output_styled_report_xlsx(
+            $fileName,
+            'Báo cáo tình trạng kho thiết bị',
+            ['STT', 'Chỉ tiêu tình trạng kho', 'Số lượng', 'Tỷ lệ (%)'],
+            [
+                [1, 'Sẵn sàng sử dụng', (int) $healthStats['ready'], $totalDevices > 0 ? round($healthStats['ready'] * 100 / $totalDevices, 1) . '%' : '0%'],
+                [2, 'Đang bảo trì', (int) $healthStats['maintenance'], $totalDevices > 0 ? round($healthStats['maintenance'] * 100 / $totalDevices, 1) . '%' : '0%'],
+                [3, 'Hỏng / Cần sửa chữa', (int) $healthStats['broken'], $totalDevices > 0 ? round($healthStats['broken'] * 100 / $totalDevices, 1) . '%' : '0%'],
+                ['', 'TỔNG THIẾT BỊ TRONG KHO', (int) $totalDevices, '100%'],
+            ],
+            [10, 36, 16, 16]
+        );
     } elseif ($exportType === 'top_devices') {
-        fputcsv($out, ['STT', 'Tên thiết bị', 'Tổng số lượng đã mượn']);
+        $rows = [];
         foreach ($topDevices as $idx => $d) {
-            fputcsv($out, [$idx + 1, $d['TenThietBi'] ?? '', $d['TotalBorrowed'] ?? 0]);
+            $rows[] = [$idx + 1, (string) ($d['TenThietBi'] ?? ''), (int) ($d['TotalBorrowed'] ?? 0)];
         }
+        seb_output_styled_report_xlsx($fileName, 'Báo cáo thiết bị được mượn nhiều nhất', ['STT', 'Tên thiết bị', 'Tổng số lượng đã mượn'], $rows, [10, 44, 24]);
     } elseif ($exportType === 'top_users') {
-        fputcsv($out, ['STT', 'Tài khoản', 'Họ và tên', 'Số lần mượn']);
+        $rows = [];
         foreach ($topUsers as $idx => $u) {
-            fputcsv($out, [$idx + 1, $u['TaiKhoan'] ?? '', $u['HoVaTen'] ?? '', $u['TotalRequests'] ?? 0]);
+            $rows[] = [$idx + 1, (string) ($u['TaiKhoan'] ?? ''), (string) ($u['HoVaTen'] ?? 'Không rõ'), (int) ($u['TotalRequests'] ?? 0)];
         }
+        seb_output_styled_report_xlsx($fileName, 'Báo cáo người mượn tích cực nhất', ['STT', 'Tài khoản', 'Họ và tên', 'Số lần mượn'], $rows, [10, 24, 34, 18]);
     } elseif ($exportType === 'borrow_status') {
-        fputcsv($out, ['Trạng thái phiếu mượn', 'Số lượng']);
-        fputcsv($out, ['Chờ duyệt', $borrowStats['pending']]);
-        fputcsv($out, ['Đang mượn (Đã duyệt)', $borrowStats['approved']]);
-        fputcsv($out, ['Đã trả', $borrowStats['returned']]);
-        fputcsv($out, ['Từ chối', $borrowStats['rejected']]);
+        $totalBorrows = $borrowStats['pending'] + $borrowStats['approved'] + $borrowStats['returned'] + $borrowStats['rejected'];
+        seb_output_styled_report_xlsx(
+            $fileName,
+            'Báo cáo trạng thái phiếu mượn thiết bị',
+            ['STT', 'Trạng thái phiếu mượn', 'Số lượng phiếu', 'Tỷ lệ (%)'],
+            [
+                [1, 'Chờ duyệt', (int) $borrowStats['pending'], $totalBorrows > 0 ? round($borrowStats['pending'] * 100 / $totalBorrows, 1) . '%' : '0%'],
+                [2, 'Đang mượn (Đã duyệt)', (int) $borrowStats['approved'], $totalBorrows > 0 ? round($borrowStats['approved'] * 100 / $totalBorrows, 1) . '%' : '0%'],
+                [3, 'Đã trả', (int) $borrowStats['returned'], $totalBorrows > 0 ? round($borrowStats['returned'] * 100 / $totalBorrows, 1) . '%' : '0%'],
+                [4, 'Từ chối', (int) $borrowStats['rejected'], $totalBorrows > 0 ? round($borrowStats['rejected'] * 100 / $totalBorrows, 1) . '%' : '0%'],
+                ['', 'TỔNG SỐ PHIẾU MƯỢN', (int) $totalBorrows, '100%'],
+            ],
+            [10, 32, 18, 16]
+        );
     } else {
-        fputcsv($out, ['Mục báo cáo', 'Chỉ tiêu', 'Giá trị']);
-        fputcsv($out, ['Tổng quan', 'Tổng người dùng', $totalUsers]);
-        fputcsv($out, ['Tổng quan', 'Tổng thiết bị', $totalDevices]);
-        fputcsv($out, ['Tình trạng kho', 'Sẵn sàng sử dụng', $healthStats['ready']]);
-        fputcsv($out, ['Tình trạng kho', 'Đang bảo trì', $healthStats['maintenance']]);
-        fputcsv($out, ['Tình trạng kho', 'Hỏng / Cần sửa', $healthStats['broken']]);
-        fputcsv($out, ['Phiếu mượn', 'Chờ duyệt', $borrowStats['pending']]);
-        fputcsv($out, ['Phiếu mượn', 'Đang mượn', $borrowStats['approved']]);
-        fputcsv($out, ['Phiếu mượn', 'Đã trả', $borrowStats['returned']]);
-        fputcsv($out, ['Phiếu mượn', 'Từ chối', $borrowStats['rejected']]);
+        seb_output_styled_report_xlsx(
+            $fileName,
+            'Báo cáo thống kê tổng hợp hệ thống SEB',
+            ['STT', 'Nhóm báo cáo', 'Chỉ tiêu', 'Giá trị'],
+            [
+                [1, 'Tổng quan', 'Tổng số tài khoản người dùng', (int) $totalUsers],
+                [2, 'Tổng quan', 'Tổng số thiết bị trong kho', (int) $totalDevices],
+                [3, 'Tình trạng kho', 'Thiết bị sẵn sàng sử dụng', (int) $healthStats['ready']],
+                [4, 'Tình trạng kho', 'Thiết bị đang bảo trì', (int) $healthStats['maintenance']],
+                [5, 'Tình trạng kho', 'Thiết bị hỏng / cần sửa', (int) $healthStats['broken']],
+                [6, 'Phiếu mượn', 'Phiếu đang chờ duyệt', (int) $borrowStats['pending']],
+                [7, 'Phiếu mượn', 'Phiếu đang mượn (đã duyệt)', (int) $borrowStats['approved']],
+                [8, 'Phiếu mượn', 'Phiếu đã trả', (int) $borrowStats['returned']],
+                [9, 'Phiếu mượn', 'Phiếu bị từ chối', (int) $borrowStats['rejected']],
+            ],
+            [10, 24, 38, 16]
+        );
     }
-    fclose($out);
-    exit;
 }
 for ($i = 6; $i >= 0; $i--) {
     $d = date('d/m', strtotime("-$i days"));

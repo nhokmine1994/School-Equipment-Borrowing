@@ -98,6 +98,7 @@ function admin_upload_device_image($fieldName, $currentFilename = '')
 $message = '';
 $messageType = 'success';
 $newlyCreatedDeviceCode = '';
+$scrollToExcelSection = false;
 $csrf_token = generate_csrf_token();
 require_once __DIR__ . '/../components/excel_template_helper.php';
 
@@ -124,6 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
         array_splice($_SESSION['excel_import_preview'], $rmIdx, 1);
         $message = 'Đã xóa 1 thiết bị khỏi danh sách xem trước.';
       }
+      $scrollToExcelSection = true;
     } elseif ($act === 'import_confirm') {
       $previewItems = $_SESSION['excel_import_preview'] ?? [];
       if (empty($previewItems)) {
@@ -281,10 +283,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
           if ($ten === '') {
             continue;
           }
-          $rawCat = $colDm >= 0 ? trim((string) ($row[$colDm] ?? '')) : '';
+          $rawCat = $colDm >= 0 ? trim(preg_replace('/\s+/u', ' ', (string) ($row[$colDm] ?? ''))) : '';
           $rawCatLower = mb_strtolower($rawCat, 'UTF-8');
-          $resolvedCode = $nameToCode[$rawCatLower] ?? ($rawCat !== '' ? $rawCat : $defaultCode);
-          $resolvedName = $codeToName[$resolvedCode] ?? ($rawCat !== '' ? $rawCat : $resolvedCode);
+          // Chỉ dùng mã danh mục có sẵn trong bảng DanhMuc (không tự tạo mã danh mục mới)
+          $resolvedCode = $nameToCode[$rawCatLower] ?? $defaultCode;
+          $resolvedName = $codeToName[$resolvedCode] ?? $resolvedCode;
 
           $sl = $colSl >= 0 ? max(1, (int) ($row[$colSl] ?? 1)) : 1;
           $tinhtrang = $colTt >= 0 && trim((string) ($row[$colTt] ?? '')) !== '' ? trim((string) $row[$colTt]) : 'Sẵn sàng';
@@ -323,6 +326,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
           $messageType = 'danger';
         } else {
           $_SESSION['excel_import_preview'] = $previewList;
+          $scrollToExcelSection = true;
           $message = 'Đã đọc ' . count($previewList) . ' thiết bị từ file Excel. Vui lòng kiểm tra bảng xem trước bên dưới rồi bấm "Xác nhận nhập vào kho".';
           $messageType = 'success';
         }
@@ -1475,6 +1479,18 @@ function printDeviceQrLabel() {
   w.document.close();
 }
 </script>
+<?php if (!empty($scrollToExcelSection)): ?>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var sec = document.getElementById('nhap-excel');
+  if (sec) {
+    setTimeout(function () {
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 150);
+  }
+});
+</script>
+<?php endif; ?>
 <?php if (!empty($newlyCreatedDeviceCode)): ?>
 <script>
 window.addEventListener('DOMContentLoaded', function () {

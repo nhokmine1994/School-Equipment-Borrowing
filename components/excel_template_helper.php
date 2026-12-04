@@ -400,3 +400,142 @@ function seb_parse_devices_xlsx($filePath)
     }
     return ['rows' => $rows];
 }
+
+/**
+ * Xuất báo cáo thống kê định dạng Excel thuần (.xlsx) có tiêu đề trường, ngày xuất,
+ * header xanh đậm chữ trắng, kẻ khung bảng và căn độ rộng cột chuẩn.
+ */
+function seb_output_styled_report_xlsx(string $filename, string $reportTitle, array $headers, array $rows, array $colWidths = [])
+{
+    $colCount = max(1, count($headers));
+    $lastCol = seb_xlsx_col_letter($colCount - 1);
+
+    $colsXml = '<cols>';
+    for ($c = 0; $c < $colCount; $c++) {
+        $w = $colWidths[$c] ?? 24;
+        $colsXml .= '<col min="' . ($c + 1) . '" max="' . ($c + 1) . '" width="' . (int) $w . '" customWidth="1"/>';
+    }
+    $colsXml .= '</cols>';
+
+    $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        . '<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+        . $colsXml
+        . '<sheetData>';
+
+    // Row 1: School banner
+    $sheetXml .= '<row r="1" ht="28" customHeight="1">'
+        . seb_xlsx_build_cell(0, 1, 'TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN — HỆ THỐNG QUẢN LÝ THIẾT BỊ (SEB)', 1, false)
+        . '</row>';
+    // Row 2: Report title
+    $sheetXml .= '<row r="2" ht="22" customHeight="1">'
+        . seb_xlsx_build_cell(0, 2, mb_strtoupper($reportTitle, 'UTF-8'), 4, false)
+        . '</row>';
+    // Row 3: Export timestamp
+    $sheetXml .= '<row r="3" ht="18" customHeight="1">'
+        . seb_xlsx_build_cell(0, 3, 'Ngày xuất báo cáo: ' . date('d/m/Y H:i'), 0, false)
+        . '</row>';
+
+    // Row 4: Table headers
+    $sheetXml .= '<row r="4" ht="24" customHeight="1">';
+    foreach ($headers as $cIdx => $hText) {
+        $sheetXml .= seb_xlsx_build_cell($cIdx, 4, $hText, 2, false);
+    }
+    $sheetXml .= '</row>';
+
+    // Data rows
+    foreach ($rows as $rIdx => $rData) {
+        $rNum = $rIdx + 5;
+        $sheetXml .= '<row r="' . $rNum . '" ht="20" customHeight="1">';
+        for ($cIdx = 0; $cIdx < $colCount; $cIdx++) {
+            $val = $rData[$cIdx] ?? '';
+            $isNum = is_int($val) || is_float($val);
+            $sheetXml .= seb_xlsx_build_cell($cIdx, $rNum, $val, 3, $isNum);
+        }
+        $sheetXml .= '</row>';
+    }
+
+    $sheetXml .= '</sheetData>';
+    if ($colCount > 1) {
+        $sheetXml .= '<mergeCells count="3">'
+            . '<mergeCell ref="A1:' . $lastCol . '1"/>'
+            . '<mergeCell ref="A2:' . $lastCol . '2"/>'
+            . '<mergeCell ref="A3:' . $lastCol . '3"/>'
+            . '</mergeCells>';
+    }
+    $sheetXml .= '</worksheet>';
+
+    $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        . '<fonts count="4">'
+        . '<font><sz val="11"/><name val="Calibri"/></font>'
+        . '<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+        . '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+        . '<font><b/><sz val="12"/><color rgb="FF0F4C81"/><name val="Calibri"/></font>'
+        . '</fonts>'
+        . '<fills count="4">'
+        . '<fill><patternFill patternType="none"/></fill>'
+        . '<fill><patternFill patternType="gray125"/></fill>'
+        . '<fill><patternFill patternType="solid"><fgColor rgb="FF0F4C81"/><bgColor indexed="64"/></patternFill></fill>'
+        . '<fill><patternFill patternType="solid"><fgColor rgb="FF0D8ABC"/><bgColor indexed="64"/></patternFill></fill>'
+        . '</fills>'
+        . '<borders count="2">'
+        . '<border><left/><right/><top/><bottom/><diagonal/></border>'
+        . '<border>'
+        . '<left style="thin"><color rgb="FFCBD5E1"/></left>'
+        . '<right style="thin"><color rgb="FFCBD5E1"/></right>'
+        . '<top style="thin"><color rgb="FFCBD5E1"/></top>'
+        . '<bottom style="thin"><color rgb="FFCBD5E1"/></bottom>'
+        . '<diagonal/>'
+        . '</border>'
+        . '</borders>'
+        . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        . '<cellXfs count="5">'
+        . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        . '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>'
+        . '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+        . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+        . '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+        . '</cellXfs>'
+        . '</styleSheet>';
+
+    $contentTypesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        . '<Default Extension="xml" ContentType="application/xml"/>'
+        . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        . '</Types>';
+
+    $relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        . '</Relationships>';
+
+    $workbookXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        . '<sheets><sheet name="BaoCao" sheetId="1" r:id="rId1"/></sheets>'
+        . '</workbook>';
+
+    $wbRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        . '</Relationships>';
+
+    $xlsxBinary = seb_pure_zip_build([
+        '[Content_Types].xml' => $contentTypesXml,
+        '_rels/.rels' => $relsXml,
+        'xl/workbook.xml' => $workbookXml,
+        'xl/_rels/workbook.xml.rels' => $wbRelsXml,
+        'xl/styles.xml' => $stylesXml,
+        'xl/worksheets/sheet1.xml' => $sheetXml,
+    ]);
+
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Content-Length: ' . strlen($xlsxBinary));
+    echo $xlsxBinary;
+    exit;
+}

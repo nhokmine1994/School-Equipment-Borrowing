@@ -28,17 +28,17 @@ export default function DevicesPage() {
   const [borrowReturn, setBorrowReturn] = useState('');
   const [popupMsg, setPopupMsg] = useState(null);
 
-  const toLocalInput = (date) => {
+  const toLocalDateInput = (date) => {
     const pad = (n) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   };
 
   const openDeviceModal = (device) => {
     const now = new Date();
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     setBorrowQty(1);
-    setBorrowStart(toLocalInput(now));
-    setBorrowReturn(toLocalInput(tomorrow));
+    setBorrowStart(toLocalDateInput(now));
+    setBorrowReturn(toLocalDateInput(tomorrow));
     setActiveDevice(device);
   };
 
@@ -309,36 +309,36 @@ export default function DevicesPage() {
               {!isUnavailable(activeDevice) ? (
                 <div style={{ marginTop: 16, padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'grid', gap: 10 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f4c81' }}>
-                    <i className="fas fa-calendar-alt" style={{ marginRight: 6 }} />Thông tin đăng ký mượn
+                    Thông tin đăng ký mượn
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                    <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
-                      Số lượng mượn *
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+                    <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#334155', minWidth: 0 }}>
+                      <span>Số lượng mượn *</span>
                       <input
                         type="number"
                         min={1}
                         max={Math.max(1, Number(activeDevice.quantity) || 1)}
                         value={borrowQty}
                         onChange={(e) => setBorrowQty(Math.max(1, Math.min(Number(activeDevice.quantity) || 1, Number(e.target.value) || 1)))}
-                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13.5 }}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13.5 }}
                       />
                     </label>
-                    <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
-                      Thời gian mượn *
+                    <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#334155', minWidth: 0 }}>
+                      <span>Ngày mượn *</span>
                       <input
-                        type="datetime-local"
+                        type="date"
                         value={borrowStart}
                         onChange={(e) => setBorrowStart(e.target.value)}
-                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13.5 }}
                       />
                     </label>
-                    <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
-                      Thời gian trả dự kiến *
+                    <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#334155', minWidth: 0 }}>
+                      <span>Ngày trả dự kiến *</span>
                       <input
-                        type="datetime-local"
+                        type="date"
                         value={borrowReturn}
                         onChange={(e) => setBorrowReturn(e.target.value)}
-                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13.5 }}
                       />
                     </label>
                   </div>
@@ -351,7 +351,7 @@ export default function DevicesPage() {
                   className="btn-add"
                   onClick={() => { addPersonal(activeDevice); setActiveDevice(null); }}
                 >
-                  <i className="fas fa-plus" style={{ marginRight: 6 }} />Thêm vào kho cá nhân
+                  Thêm vào kho cá nhân
                 </button>
                 <button
                   type="button"
@@ -359,7 +359,7 @@ export default function DevicesPage() {
                   disabled={isUnavailable(activeDevice)}
                   onClick={() => { borrow(activeDevice, borrowQty, borrowStart, borrowReturn); setActiveDevice(null); }}
                 >
-                  <i className="fas fa-hand-holding" style={{ marginRight: 6 }} />{isUnavailable(activeDevice) ? borrowButtonText(activeDevice) : 'Xác nhận mượn'}
+                  {isUnavailable(activeDevice) ? borrowButtonText(activeDevice) : 'Xác nhận mượn'}
                 </button>
               </div>
             </div>

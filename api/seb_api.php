@@ -618,8 +618,7 @@ switch ($action) {
         if (!empty($conn) && function_exists('sqlsrv_query')) {
             $newsSql = "SELECT MaThongBao, LoaiThongBao, NoiDung, NgayDang, NguoiDang
                         FROM ThongBao
-                        WHERE TrangThai IN (N'Hiển thị', N'Dang hien thi', N'Hiển thị ', N'Hiện thị')
-                           OR TrangThai = 1
+                        WHERE LOWER(LTRIM(RTRIM(CAST(TrangThai AS NVARCHAR(50))))) IN (N'hiển thị', N'dang hien thi', N'hiện thị', N'1')
                         ORDER BY NgayDang DESC, MaThongBao DESC";
             $newsStmt = @sqlsrv_query($conn, $newsSql);
             if ($newsStmt) {
