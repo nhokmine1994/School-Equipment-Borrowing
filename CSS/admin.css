@@ -1052,3 +1052,40 @@ body.admin-theme {
     display: none;
   }
 }
+
+/* === Admin Visual Polish v2 === */
+.admin-header-banner {
+  background: linear-gradient(135deg, #0c4a6e 0%, #0284c7 60%, #0ea5e9 100%) !important;
+}
+
+.admin-card {
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important;
+}
+
+.admin-stat {
+  border-top: 3px solid #0284c7 !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.admin-stat:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.12) !important;
+}
+
+.admin-btn-primary {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.35);
+}
+
+.admin-table tbody tr:hover {
+  background-color: #f8fafc;
+}
