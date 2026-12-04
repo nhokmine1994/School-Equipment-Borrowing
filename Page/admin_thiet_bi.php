@@ -1468,7 +1468,7 @@ function printDeviceQrLabel() {
     + '<h3 style="margin:0 0 6px;">' + title + '</h3>'
     + '<div style="margin-bottom:10px;font-weight:bold;">' + code + '</div>'
     + '<img src="' + imgSrc + '" style="width:220px;height:220px;" onload="window.print();window.close();">'
-    + '<div style="margin-top:8px;font-size:12px;color:#555;">Quét QR để mượn nhanh — SEB THCS Lộc An</div>'
+    + '<div style="margin-top:8px;font-size:12px;color:#555;">Quét QR để mượn nhanh — SEB THCS BÌNH SƠN</div>'
     + '</body></html>');
   w.document.close();
 }

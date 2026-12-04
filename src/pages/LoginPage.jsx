@@ -79,7 +79,7 @@ export default function LoginPage() {
         >
           <img
             src={`${appBase}/Images/logo.png`}
-            alt="Logo Trường THCS Lộc An"
+            alt="Logo Trường THCS BÌNH SƠN"
             style={{
               width: 72,
               height: 72,
@@ -92,7 +92,7 @@ export default function LoginPage() {
             }}
           />
           <div style={{ fontSize: 12, letterSpacing: 1.2, opacity: 0.85, fontWeight: 600 }}>
-            TRƯỜNG TRUNG HỌC CƠ SỞ LỘC AN
+            TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN
           </div>
           <h1 style={{ margin: '6px 0 4px', fontSize: 20, fontWeight: 700 }}>
             HỆ THỐNG MƯỢN / TRẢ THIẾT BỊ (SEB)

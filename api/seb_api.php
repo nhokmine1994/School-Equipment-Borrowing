@@ -661,11 +661,18 @@ switch ($action) {
                         'icon' => $icon,
                     ];
                 }
-                $newsFromDb = count($items) > 0;
+                $newsFromDb = true;
             }
         }
 
         if ($newsFromDb) {
+            if (count($items) === 0) {
+                seb_json_response(['ok' => true, 'news' => [
+                    'banner' => ['articles' => '0', 'topics' => '0', 'views' => '—'],
+                    'featured' => null,
+                    'articles' => [],
+                ]]);
+            }
             $first = array_shift($items);
             seb_json_response(['ok' => true, 'news' => [
                 'banner' => ['articles' => (string) ($newsCount = count($items) + 1), 'topics' => '3', 'views' => '—'],

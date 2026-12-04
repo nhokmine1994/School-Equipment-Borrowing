@@ -118,11 +118,11 @@ export default function LegacyHeader() {
     <header className="header-banner">
       <div className="header-logo-box">
         <Link to="/" aria-label="Trang chủ">
-          <img src={`${appBase}/Images/logo.png`} alt="Logo Lộc An" />
+          <img src={`${appBase}/Images/logo.png`} alt="Logo BÌNH SƠN" />
         </Link>
       </div>
       <div className="header-title-group">
-        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ LỘC AN</h2>
+        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>
         <h1>HỆ THỐNG MƯỢN/TRẢ THIẾT BỊ ( SEB )</h1>
       </div>
       <div className="header-right">

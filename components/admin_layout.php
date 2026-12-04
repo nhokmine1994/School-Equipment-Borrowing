@@ -40,10 +40,10 @@ HTML;
   <div class="system-container admin-container{$extraClass}">
     <header class="header-banner admin-header-banner">
       <div class="header-logo-box">
-        <img src="../Images/logo.png" alt="Logo Lộc An">
+        <img src="../Images/logo.png" alt="Logo BÌNH SƠN">
       </div>
       <div class="header-title-group">
-        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ LỘC AN</h2>
+        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>
         <h1>HỆ THỐNG MƯỢN/TRẢ THIẾT BỊ ( SEB )</h1>
       </div>
 {$userBadge}
@@ -58,28 +58,34 @@ HTML;
 function admin_render_nav(string $active = ''): void
 {
     $items = [
-        'panel' => ['admin_panel.php', 'Tổng quan'],
-        'devices' => ['admin_thiet_bi.php', 'Thiết bị'],
-        'users' => ['admin_users.php', 'Người dùng'],
-        'borrows' => ['admin_borrows.php', 'Duyệt mượn'],
-        'maintenance' => ['admin_bao_tri.php', 'Bảo trì'],
-        'stats' => ['admin_thong_ke.php', 'Thống kê'],
-        'news' => ['admin_tin_tuc.php', 'Tin tức'],
+        'panel' => ['admin_panel.php', 'Tổng quan', 'fa-gauge-high'],
+        'devices' => ['admin_thiet_bi.php', 'Thiết bị', 'fa-boxes-stacked'],
+        'users' => ['admin_users.php', 'Người dùng', 'fa-users'],
+        'borrows' => ['admin_borrows.php', 'Duyệt mượn', 'fa-clipboard-check'],
+        'maintenance' => ['admin_bao_tri.php', 'Bảo trì', 'fa-tools'],
+        'stats' => ['admin_thong_ke.php', 'Thống kê', 'fa-chart-pie'],
+        'news' => ['admin_tin_tuc.php', 'Tin tức', 'fa-newspaper'],
     ];
 
-    echo '<nav class="nav-bar admin-nav-bar" aria-label="Menu quản trị">';
-    echo '<div class="nav-links">';
+    echo '<div class="admin-workspace-shell">';
+    echo '<aside class="admin-sidebar" aria-label="Menu quản trị">';
+    echo '<div class="admin-sidebar-title">Quản trị SEB</div>';
+    echo '<nav class="admin-sidebar-nav">';
 
     foreach ($items as $key => $item) {
         $href = htmlspecialchars($item[0], ENT_QUOTES, 'UTF-8');
         $label = htmlspecialchars($item[1], ENT_QUOTES, 'UTF-8');
-        $class = 'nav-tab' . ($active === $key ? ' active' : '');
-        echo "<a class=\"{$class}\" href=\"{$href}\">{$label}</a>";
+        $icon = htmlspecialchars($item[2], ENT_QUOTES, 'UTF-8');
+        $isActive = ($active === $key) || ($active === 'tin_tuc_page_news' && $key === 'news');
+        $class = 'admin-side-link' . ($isActive ? ' active' : '');
+        echo "<a class=\"{$class}\" href=\"{$href}\"><i class=\"fas {$icon}\" aria-hidden=\"true\"></i><span>{$label}</span></a>";
     }
 
-    echo '<a class="nav-tab" href="../index.php">Về trang chủ</a>';
-    echo '<a class="nav-tab admin-nav-logout" href="admin_login.php?action=logout">Đăng xuất</a>';
-    echo '</div></nav>';
+    echo '<div class="admin-sidebar-sep"></div>';
+    echo '<a class="admin-side-link" href="../index.php"><i class="fas fa-house" aria-hidden="true"></i><span>Về trang chủ</span></a>';
+    echo '<a class="admin-side-link admin-side-logout" href="admin_login.php?action=logout"><i class="fas fa-right-from-bracket" aria-hidden="true"></i><span>Đăng xuất</span></a>';
+    echo '</nav></aside>';
+    echo '<main class="admin-main-area">';
 }
 
 function admin_render_page_intro(string $heading, string $icon = 'fa-user-shield', string $subtitle = ''): void
@@ -109,6 +115,8 @@ function admin_render_shell_close(): void
     echo <<<HTML
       </div>
     </section>
+    </main>
+    </div>
   </div>
 </body>
 </html>

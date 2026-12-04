@@ -108,8 +108,55 @@ $tempViews = [];
 if ($viewStmt) {
     while ($row = sqlsrv_fetch_array($viewStmt, SQLSRV_FETCH_ASSOC)) {
         $dateStr = is_object($row['Ngay']) ? $row['Ngay']->format('d/m') : date('d/m', strtotime((string)$row['Ngay']));
-        $tempViews[$dateStr] = (int)$row['Total'];
+        $tempViews[$dateStr] = (int) ($row['SoPhieu'] ?? $row['Total'] ?? 0);
     }
+}
+
+// 7. Xuất file thống kê (CSV UTF-8 BOM mở trực tiếp bằng Excel)
+$exportType = trim((string) ($_GET['export'] ?? ''));
+if ($exportType !== '') {
+    header('Content-Type: text/csv; charset=UTF-8');
+    $safeName = preg_replace('/[^a-z0-9_-]/i', '', $exportType);
+    header('Content-Disposition: attachment; filename="thong_ke_' . $safeName . '_' . date('Ymd') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+
+    if ($exportType === 'inventory') {
+        fputcsv($out, ['Chỉ tiêu tình trạng kho', 'Số lượng']);
+        fputcsv($out, ['Tổng thiết bị trong kho', $totalDevices]);
+        fputcsv($out, ['Sẵn sàng sử dụng', $healthStats['ready']]);
+        fputcsv($out, ['Đang bảo trì', $healthStats['maintenance']]);
+        fputcsv($out, ['Hỏng / Cần sửa', $healthStats['broken']]);
+    } elseif ($exportType === 'top_devices') {
+        fputcsv($out, ['STT', 'Tên thiết bị', 'Tổng số lượng đã mượn']);
+        foreach ($topDevices as $idx => $d) {
+            fputcsv($out, [$idx + 1, $d['TenThietBi'] ?? '', $d['TotalBorrowed'] ?? 0]);
+        }
+    } elseif ($exportType === 'top_users') {
+        fputcsv($out, ['STT', 'Tài khoản', 'Họ và tên', 'Số lần mượn']);
+        foreach ($topUsers as $idx => $u) {
+            fputcsv($out, [$idx + 1, $u['TaiKhoan'] ?? '', $u['HoVaTen'] ?? '', $u['TotalRequests'] ?? 0]);
+        }
+    } elseif ($exportType === 'borrow_status') {
+        fputcsv($out, ['Trạng thái phiếu mượn', 'Số lượng']);
+        fputcsv($out, ['Chờ duyệt', $borrowStats['pending']]);
+        fputcsv($out, ['Đang mượn (Đã duyệt)', $borrowStats['approved']]);
+        fputcsv($out, ['Đã trả', $borrowStats['returned']]);
+        fputcsv($out, ['Từ chối', $borrowStats['rejected']]);
+    } else {
+        fputcsv($out, ['Mục báo cáo', 'Chỉ tiêu', 'Giá trị']);
+        fputcsv($out, ['Tổng quan', 'Tổng người dùng', $totalUsers]);
+        fputcsv($out, ['Tổng quan', 'Tổng thiết bị', $totalDevices]);
+        fputcsv($out, ['Tình trạng kho', 'Sẵn sàng sử dụng', $healthStats['ready']]);
+        fputcsv($out, ['Tình trạng kho', 'Đang bảo trì', $healthStats['maintenance']]);
+        fputcsv($out, ['Tình trạng kho', 'Hỏng / Cần sửa', $healthStats['broken']]);
+        fputcsv($out, ['Phiếu mượn', 'Chờ duyệt', $borrowStats['pending']]);
+        fputcsv($out, ['Phiếu mượn', 'Đang mượn', $borrowStats['approved']]);
+        fputcsv($out, ['Phiếu mượn', 'Đã trả', $borrowStats['returned']]);
+        fputcsv($out, ['Phiếu mượn', 'Từ chối', $borrowStats['rejected']]);
+    }
+    fclose($out);
+    exit;
 }
 for ($i = 6; $i >= 0; $i--) {
     $d = date('d/m', strtotime("-$i days"));
@@ -128,6 +175,22 @@ admin_render_page_intro(
     'Xem thống kê tổng quan về hoạt động của website.'
 );
 ?>
+
+<section class="admin-card" style="margin-bottom: 20px;">
+    <div class="admin-card-head">
+        <div>
+            <h2 class="admin-card-title"><i class="fas fa-file-export" style="color: #0d8abc; margin-right: 8px;"></i>Tải file báo cáo thống kê (Excel / CSV)</h2>
+            <p class="admin-card-note">Chọn từng nhóm số liệu cần xuất file báo cáo riêng hoặc tải toàn bộ báo cáo tổng hợp.</p>
+        </div>
+    </div>
+    <div class="admin-card-body" style="display: flex; flex-wrap: wrap; gap: 10px;">
+        <a href="admin_thong_ke.php?export=all" class="admin-btn admin-btn-primary" style="text-decoration:none;"><i class="fas fa-download"></i> Báo cáo tổng hợp</a>
+        <a href="admin_thong_ke.php?export=inventory" class="admin-btn admin-btn-soft" style="text-decoration:none;"><i class="fas fa-boxes-stacked"></i> Tình trạng kho</a>
+        <a href="admin_thong_ke.php?export=top_devices" class="admin-btn admin-btn-soft" style="text-decoration:none;"><i class="fas fa-trophy"></i> Thiết bị mượn nhiều</a>
+        <a href="admin_thong_ke.php?export=top_users" class="admin-btn admin-btn-soft" style="text-decoration:none;"><i class="fas fa-users"></i> Người mượn tích cực</a>
+        <a href="admin_thong_ke.php?export=borrow_status" class="admin-btn admin-btn-soft" style="text-decoration:none;"><i class="fas fa-chart-bar"></i> Trạng thái phiếu mượn</a>
+    </div>
+</section>
 
 <section class="admin-grid-4">
     <article class="admin-card admin-stat">

@@ -9,9 +9,9 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tin tức & Thông báo — SEB Lộc An</title>
+  <title>Tin tức & Thông báo — SEB BÌNH SƠN</title>
   <meta name="description"
-    content="Cập nhật tin tức, thông báo bảo trì, thiết bị mới và sự kiện từ hệ thống SEB Trường THCS Lộc An.">
+    content="Cập nhật tin tức, thông báo bảo trì, thiết bị mới và sự kiện từ hệ thống SEB Trường THCS BÌNH SƠN.">
   <link rel="stylesheet" href="../CSS/main.css">
   <link rel="stylesheet" href="../CSS/news.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,10 +33,10 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
     <!-- 1. Header -->
     <header class="header-banner">
       <div class="header-logo-box">
-        <img src="../Images/logo.png" alt="Logo Lộc An">
+        <img src="../Images/logo.png" alt="Logo BÌNH SƠN">
       </div>
       <div class="header-title-group">
-        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ LỘC AN</h2>
+        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>
         <h1>HỆ THỐNG MƯỢN/TRẢ THIẾT BỊ ( SEB )</h1>
       </div>
       <div class="header-right">
@@ -119,7 +119,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
             Lễ khai giảng năm học 2025–2026 và ra mắt chính thức Hệ thống SEB
           </h2>
           <p class="news-featured-excerpt">
-            Trường THCS Lộc An long trọng tổ chức lễ khai giảng năm học mới đồng thời chính thức ra mắt
+            Trường THCS BÌNH SƠN long trọng tổ chức lễ khai giảng năm học mới đồng thời chính thức ra mắt
             Hệ thống Mượn/Trả Thiết Bị (SEB) — giải pháp quản lý thông minh giúp giáo viên và học sinh
             dễ dàng đăng ký, theo dõi và trả thiết bị học tập mọi lúc, mọi nơi.
           </p>
@@ -249,8 +249,8 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
             </div>
             <div class="news-card-body">
               <span class="news-badge badge-su-kien"><i class="fas fa-calendar-alt"></i> Sự kiện</span>
-              <h3 class="news-card-title">Hội thi Giáo viên giỏi cấp huyện — Trường Lộc An đăng cai</h3>
-              <p class="news-card-excerpt">Trường THCS Lộc An vinh dự đăng cai Hội thi Giáo viên giỏi ngày 15/01/2026.
+              <h3 class="news-card-title">Hội thi Giáo viên giỏi cấp huyện — Trường BÌNH SƠN đăng cai</h3>
+              <p class="news-card-excerpt">Trường THCS BÌNH SƠN vinh dự đăng cai Hội thi Giáo viên giỏi ngày 15/01/2026.
                 Đăng ký thiết bị hỗ trợ qua SEB.</p>
               <div class="news-card-meta">
                 <span><i class="far fa-calendar"></i> 02/01/2026</span>

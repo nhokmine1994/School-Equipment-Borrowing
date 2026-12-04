@@ -939,3 +939,116 @@ body.admin-theme {
   width: 100%;
   min-width: 600px;
 }
+
+/* Fix admin header logo centering */
+.admin-header-banner .header-logo-box {
+  width: 68px !important;
+  height: 68px !important;
+  min-width: 68px !important;
+  border-radius: 50% !important;
+  background: #ffffff !important;
+  padding: 4px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+  flex-shrink: 0;
+}
+.admin-header-banner .header-logo-box img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  display: block !important;
+}
+
+/* Restore Left Sidebar layout for Admin */
+.admin-workspace-shell {
+  display: flex;
+  align-items: stretch;
+  min-height: calc(100vh - 150px);
+  background: #f1f5f9;
+}
+.admin-sidebar {
+  width: 230px;
+  flex-shrink: 0;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.admin-sidebar-title {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: #94a3b8;
+  font-weight: 700;
+  padding: 4px 12px 8px;
+}
+.admin-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-side-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.admin-side-link i {
+  width: 18px;
+  text-align: center;
+  font-size: 15px;
+}
+.admin-side-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.admin-side-link.active {
+  background: linear-gradient(135deg, #0d8abc 0%, #0284c7 100%);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(13, 138, 188, 0.35);
+}
+.admin-sidebar-sep {
+  height: 1px;
+  background: rgba(148, 163, 184, 0.2);
+  margin: 8px 6px;
+}
+.admin-side-logout {
+  color: #fca5a5;
+}
+.admin-side-logout:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ffffff;
+}
+.admin-main-area {
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+}
+@media (max-width: 900px) {
+  .admin-workspace-shell {
+    flex-direction: column;
+  }
+  .admin-sidebar {
+    width: 100%;
+    padding: 10px;
+  }
+  .admin-sidebar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .admin-sidebar-sep {
+    display: none;
+  }
+}

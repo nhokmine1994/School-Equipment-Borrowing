@@ -5,7 +5,7 @@
     </div>
 
     <div class="brand-text center-title">
-      <div class="school-name">TRƯỜNG TRUNG HỌC CƠ SỞ LỘC AN</div>
+      <div class="school-name">TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</div>
       <div class="system-name">HỆ THỐNG MƯỢN/TRẢ THIẾT BỊ (SEB)</div>
     </div>
 

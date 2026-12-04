@@ -311,7 +311,7 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SEB - Hệ thống mượn/trả thiết bị Lộc An</title>
+  <title>SEB - Hệ thống mượn/trả thiết bị BÌNH SƠN</title>
   <link rel="stylesheet" href="CSS/main.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -329,10 +329,10 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
   <div class="system-container">
     <header class="header-banner">
       <div class="header-logo-box">
-        <img src="Images/logo.png" alt="Logo Lộc An">
+        <img src="Images/logo.png" alt="Logo BÌNH SƠN">
       </div>
       <div class="header-title-group">
-        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ LỘC AN</h2>
+        <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>
         <h1>HỆ THỐNG MƯỢN/TRẢ THIẾT BỊ (SEB)</h1>
       </div>
       <div class="header-right">
@@ -547,7 +547,7 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
               <img src="Images/nhataitro-6.png" alt="Nhà tài trợ 6">
             </div>
             <div class="partner-logo-item">
-              <img src="Images/logo.png" alt="Logo trường THCS Lộc An">
+              <img src="Images/logo.png" alt="Logo trường THCS BÌNH SƠN">
             </div>
           </div>
         </div>
