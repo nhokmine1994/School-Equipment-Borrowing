@@ -19,7 +19,6 @@
 <nav class="site-nav">
   <a href="../index.php">Trang chủ</a>
   <a href="../Page/kho_thiet_bi.php">Kho thiết bị</a>
-  <a href="../Page/dang-ky-phong-hoc.php">Đăng ký phòng học</a>
   <a href="../Page/kho-ca-nhan.php">Kho cá nhân</a>
   <a href="../Page/news.php">Tin tức</a>
   <a href="../Page/about.php">Liên hệ</a>

@@ -99,6 +99,246 @@ $message = '';
 $messageType = 'success';
 $csrf_token = generate_csrf_token();
 
+// === 1. Tải file mẫu Excel (.csv UTF-8 BOM mở trực tiếp bằng Excel) ===
+if (isset($_GET['action']) && $_GET['action'] === 'download_template') {
+  header('Content-Type: text/csv; charset=UTF-8');
+  header('Content-Disposition: attachment; filename="mau_nhap_thiet_bi_SEB.csv"');
+  $out = fopen('php://output', 'w');
+  // UTF-8 BOM để Excel hiển thị tiếng Việt không bị lỗi font
+  fwrite($out, "\xEF\xBB\xBF");
+  fputcsv($out, ['TenThietBi', 'MaDanhMuc', 'SoLuong', 'TinhTrang', 'ThongTin', 'PhuKien', 'TenFileAnh']);
+  fputcsv($out, ['Micro không dây Shure BLX', 'AT', '5', 'Sẵn sàng', 'Micro cầm tay không dây phục vụ giảng dạy', 'Đầu thu, 2 tay mic, pin AA', 'micro_shure.jpg']);
+  fputcsv($out, ['Máy chiếu Epson EB-X06', 'TB', '3', 'Sẵn sàng', 'Độ sáng 3600 lumens, độ phân giải XGA', 'Dây HDMI, remote, túi đựng', 'may_chieu_epson.png']);
+  fclose($out);
+  exit;
+}
+
+// === Helper đọc file .xlsx (không cần thư viện ngoài) ===
+function admin_parse_xlsx_rows($filePath)
+{
+  if (!class_exists('ZipArchive')) {
+    return ['error' => 'Máy chủ chưa bật ZipArchive để đọc file .xlsx. Vui lòng lưu dưới dạng .csv (UTF-8) và thử lại.'];
+  }
+  $zip = new ZipArchive();
+  if ($zip->open($filePath) !== true) {
+    return ['error' => 'Không thể mở file Excel (.xlsx).'];
+  }
+
+  $sharedStrings = [];
+  $ssXml = $zip->getFromName('xl/sharedStrings.xml');
+  if ($ssXml !== false) {
+    $xml = @simplexml_load_string($ssXml);
+    if ($xml) {
+      foreach ($xml->si as $si) {
+        $text = '';
+        if (isset($si->t)) {
+          $text .= (string) $si->t;
+        }
+        if (isset($si->r)) {
+          foreach ($si->r as $r) {
+            $text .= (string) $r->t;
+          }
+        }
+        $sharedStrings[] = $text;
+      }
+    }
+  }
+
+  $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+  $zip->close();
+  if ($sheetXml === false) {
+    return ['error' => 'Không tìm thấy sheet1 trong file Excel.'];
+  }
+
+  $sheet = @simplexml_load_string($sheetXml);
+  if (!$sheet || !isset($sheet->sheetData)) {
+    return ['error' => 'Cấu trúc file Excel không hợp lệ.'];
+  }
+
+  $rows = [];
+  foreach ($sheet->sheetData->row as $row) {
+    $rowData = [];
+    foreach ($row->c as $cell) {
+      $ref = (string) $cell['r'];
+      $colLetters = preg_replace('/[^A-Z]/i', '', $ref);
+      $colIdx = 0;
+      for ($i = 0; $i < strlen($colLetters); $i++) {
+        $colIdx = $colIdx * 26 + (ord(strtoupper($colLetters[$i])) - 64);
+      }
+      $colIdx = max(0, $colIdx - 1);
+      $type = (string) $cell['t'];
+      $val = '';
+      if ($type === 's') {
+        $ssIdx = (int) $cell->v;
+        $val = $sharedStrings[$ssIdx] ?? '';
+      } elseif ($type === 'inlineStr') {
+        $val = (string) ($cell->is->t ?? '');
+      } else {
+        $val = (string) ($cell->v ?? '');
+      }
+      $rowData[$colIdx] = trim($val);
+    }
+    if (!empty($rowData)) {
+      $maxCol = max(array_keys($rowData));
+      $normalized = [];
+      for ($c = 0; $c <= $maxCol; $c++) {
+        $normalized[] = $rowData[$c] ?? '';
+      }
+      $rows[] = $normalized;
+    }
+  }
+  return ['rows' => $rows];
+}
+
+// === 2. Xử lý nhập danh sách thiết bị từ Excel/CSV + Upload nhiều ảnh ===
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'import_excel') {
+  if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+    $message = 'CSRF token không hợp lệ. Vui lòng thử lại.';
+    $messageType = 'danger';
+  } elseif (empty($_FILES['ExcelFile']) || ($_FILES['ExcelFile']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+    $message = 'Vui lòng chọn file Excel (.xlsx hoặc .csv) hợp lệ.';
+    $messageType = 'danger';
+  } else {
+    $uploadedImageMap = [];
+    if (!empty($_FILES['BatchImages']['name']) && is_array($_FILES['BatchImages']['name'])) {
+      $imgCount = count($_FILES['BatchImages']['name']);
+      for ($i = 0; $i < $imgCount; $i++) {
+        if (($_FILES['BatchImages']['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+          continue;
+        }
+        $singleFile = [
+          'name' => $_FILES['BatchImages']['name'][$i],
+          'type' => $_FILES['BatchImages']['type'][$i],
+          'tmp_name' => $_FILES['BatchImages']['tmp_name'][$i],
+          'error' => $_FILES['BatchImages']['error'][$i],
+          'size' => $_FILES['BatchImages']['size'][$i],
+        ];
+        $upRes = validate_and_upload_file($singleFile);
+        if (!empty($upRes['success']) && !empty($upRes['filename'])) {
+          $origLower = mb_strtolower(trim((string) $singleFile['name']), 'UTF-8');
+          $origBase = mb_strtolower(pathinfo($origLower, PATHINFO_FILENAME), 'UTF-8');
+          $uploadedImageMap[$origLower] = $upRes['filename'];
+          $uploadedImageMap[$origBase] = $upRes['filename'];
+        }
+      }
+    }
+
+    $ext = strtolower(pathinfo($_FILES['ExcelFile']['name'], PATHINFO_EXTENSION));
+    $tmpPath = $_FILES['ExcelFile']['tmp_name'];
+    $rows = [];
+    $parseError = '';
+
+    if ($ext === 'xlsx') {
+      $parsed = admin_parse_xlsx_rows($tmpPath);
+      if (!empty($parsed['error'])) {
+        $parseError = $parsed['error'];
+      } else {
+        $rows = $parsed['rows'] ?? [];
+      }
+    } elseif ($ext === 'csv') {
+      if (($fh = fopen($tmpPath, 'r')) !== false) {
+        $firstLine = true;
+        while (($data = fgetcsv($fh)) !== false) {
+          if ($firstLine && isset($data[0])) {
+            $data[0] = preg_replace('/^\xEF\xBB\xBF/', '', $data[0]);
+            $firstLine = false;
+          }
+          $rows[] = array_map('trim', $data);
+        }
+        fclose($fh);
+      } else {
+        $parseError = 'Không thể đọc file CSV.';
+      }
+    } else {
+      $parseError = 'Chỉ hỗ trợ định dạng .xlsx hoặc .csv.';
+    }
+
+    if ($parseError !== '') {
+      $message = $parseError;
+      $messageType = 'danger';
+    } elseif (count($rows) < 2) {
+      $message = 'File không có dữ liệu thiết bị (cần ít nhất 1 dòng tiêu đề và 1 dòng dữ liệu).';
+      $messageType = 'danger';
+    } else {
+      $headers = array_map(function ($h) {
+        return mb_strtolower(trim((string) $h), 'UTF-8');
+      }, $rows[0]);
+
+      $findCol = function ($candidates) use ($headers) {
+        foreach ($candidates as $c) {
+          $idx = array_search($c, $headers, true);
+          if ($idx !== false) return $idx;
+        }
+        return -1;
+      };
+
+      $colTen = $findCol(['tenthietbi', 'tên thiết bị', 'ten_thiet_bi', 'ten']);
+      $colDm = $findCol(['madanhmuc', 'mã danh mục', 'danhmuc', 'danh mục']);
+      $colSl = $findCol(['soluong', 'số lượng', 'so_luong']);
+      $colTt = $findCol(['tinhtrang', 'tình trạng', 'trangthai']);
+      $colInfo = $findCol(['thongtin', 'thông tin', 'mota', 'mô tả']);
+      $colPk = $findCol(['phukien', 'phụ kiện']);
+      $colImg = $findCol(['tenfileanh', 'hinhanh', 'hình ảnh', 'anh', 'image']);
+
+      if ($colTen < 0) {
+        $message = 'Không tìm thấy cột TenThietBi trong file. Vui lòng dùng đúng file mẫu.';
+        $messageType = 'danger';
+      } else {
+        $inserted = 0;
+        $skipped = 0;
+        for ($r = 1; $r < count($rows); $r++) {
+          $row = $rows[$r];
+          $ten = trim((string) ($row[$colTen] ?? ''));
+          if ($ten === '') {
+            continue;
+          }
+          $danhmuc = $colDm >= 0 ? trim((string) ($row[$colDm] ?? 'TB')) : 'TB';
+          if ($danhmuc === '') $danhmuc = 'TB';
+          $sl = $colSl >= 0 ? max(1, (int) ($row[$colSl] ?? 1)) : 1;
+          $tinhtrang = $colTt >= 0 && trim((string) ($row[$colTt] ?? '')) !== '' ? trim((string) $row[$colTt]) : 'Sẵn sàng';
+          $thongtin = $colInfo >= 0 ? trim((string) ($row[$colInfo] ?? '')) : '';
+          $phukien = $colPk >= 0 ? trim((string) ($row[$colPk] ?? '')) : '';
+          $rawImg = $colImg >= 0 ? trim((string) ($row[$colImg] ?? '')) : '';
+          $idActive = 2;
+
+          $ma = admin_generate_device_code($conn, $danhmuc);
+          $hinh = '';
+          if ($rawImg !== '') {
+            $rawLower = mb_strtolower($rawImg, 'UTF-8');
+            $rawBase = mb_strtolower(pathinfo($rawLower, PATHINFO_FILENAME), 'UTF-8');
+            if (isset($uploadedImageMap[$rawLower])) {
+              $hinh = $uploadedImageMap[$rawLower];
+            } elseif (isset($uploadedImageMap[$rawBase])) {
+              $hinh = $uploadedImageMap[$rawBase];
+            } elseif (file_exists(__DIR__ . '/../Images/devices/' . basename($rawImg))) {
+              $hinh = basename($rawImg);
+            }
+          } else {
+            $maLower = mb_strtolower($ma, 'UTF-8');
+            if (isset($uploadedImageMap[$maLower])) {
+              $hinh = $uploadedImageMap[$maLower];
+            }
+          }
+
+          $sql = "INSERT INTO Kho (MaThietBi, TenThietBi, MaDanhMuc, SoLuong, TinhTrang, HinhAnh, ThongTin, PhuKien, IDActive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+          $params = array(&$ma, &$ten, &$danhmuc, &$sl, &$tinhtrang, &$hinh, &$thongtin, &$phukien, &$idActive);
+          $stmt = sqlsrv_prepare($conn, $sql, $params);
+          if ($stmt && sqlsrv_execute($stmt)) {
+            $inserted++;
+          } else {
+            $skipped++;
+          }
+        }
+        $message = "Đã nhập thành công {$inserted} thiết bị từ file Excel" . ($skipped > 0 ? " (bỏ qua {$skipped} dòng lỗi)." : '.');
+        $messageType = $inserted > 0 ? 'success' : 'danger';
+        if ($inserted > 0) {
+          add_admin_notification($conn, 'device', 'Nhập thiết bị từ Excel', "Đã nhập hàng loạt {$inserted} thiết bị vào kho.", 'admin_thiet_bi.php');
+        }
+      }
+    }
+  }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add') {
   if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
     $message = 'CSRF token không hợp lệ. Vui lòng thử lại.';
@@ -311,6 +551,23 @@ if ($stmt) {
     }
 }
 
+// Đưa các thiết bị đã bị vô hiệu hóa (IDActive != 2) xuống cuối danh sách quản lý
+if (!empty($devices)) {
+    $indexed = [];
+    foreach ($devices as $idx => $dev) {
+        $indexed[] = ['idx' => $idx, 'dev' => $dev];
+    }
+    usort($indexed, function ($a, $b) {
+        $aInactive = ((int) ($a['dev']['IDActive'] ?? 2) !== 2) ? 1 : 0;
+        $bInactive = ((int) ($b['dev']['IDActive'] ?? 2) !== 2) ? 1 : 0;
+        if ($aInactive !== $bInactive) {
+            return $aInactive - $bInactive;
+        }
+        return $a['idx'] - $b['idx'];
+    });
+    $devices = array_column($indexed, 'dev');
+}
+
 // Load category names from dbo.DanhMuc
 $categoryMap = seb_load_category_map($conn);
 
@@ -482,6 +739,7 @@ admin_render_page_intro(
               <option value="<?php echo (int)$aid; ?>"><?php echo htmlspecialchars($alabel); ?></option>
             <?php endforeach; endif; ?>
           </select>
+          <a class="admin-btn admin-btn-soft" href="#nhap-excel" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;margin-left:8px;"><i class="fas fa-file-excel" style="color:#16a34a;"></i> Nhập từ Excel</a>
           <a class="admin-btn admin-btn-primary" href="#them-moi" style="text-decoration:none;display:inline-flex;align-items:center;margin-left:8px;">Thêm thiết bị mới</a>
         </div>
       </div>
@@ -535,6 +793,9 @@ admin_render_page_intro(
                   <?php if (!$visibleFlag): ?>
                     <span class="admin-chip admin-chip-muted" style="background:#f3f4f6;color:#6b7280;"><?php echo htmlspecialchars($activeOptions[(int)($d['IDActive'] ?? 1)] ?? 'Inactive'); ?></span>
                   <?php endif; ?>
+                  <button type="button" class="admin-btn admin-btn-soft" style="margin-left:auto;padding:4px 9px;font-size:12px;" onclick="event.stopPropagation(); openDeviceQrModal('<?php echo htmlspecialchars($ma, ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($ten, ENT_QUOTES, 'UTF-8'); ?>');" title="Tạo & In mã QR thiết bị">
+                    <i class="fas fa-qrcode"></i> QR
+                  </button>
                   <!-- detail toggle removed; open edit modal by clicking the card -->
                   <?php
                     $statusLower = mb_strtolower((string)($d['TinhTrang'] ?? ''), 'UTF-8');
@@ -608,6 +869,38 @@ admin_render_page_intro(
             <?php endforeach; ?>
           </div>
         <?php endif; ?>
+      </div>
+    </section>
+
+    <section class="admin-card" style="margin:16px;" id="nhap-excel">
+      <div class="admin-card-head">
+        <div>
+          <h2 class="admin-card-title"><i class="fas fa-file-excel" style="color:#16a34a;margin-right:8px;"></i>Nhập thiết bị hàng loạt từ Excel</h2>
+          <p class="admin-card-note">Tải file mẫu, điền danh sách thiết bị và chọn toàn bộ ảnh thiết bị cùng lúc để hệ thống tự khớp theo cột <code>TenFileAnh</code>.</p>
+        </div>
+        <a class="admin-btn admin-btn-soft" href="admin_thiet_bi.php?action=download_template" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+          <i class="fas fa-download"></i> Tải file mẫu Excel (.csv)
+        </a>
+      </div>
+      <div class="admin-card-body">
+        <form method="POST" enctype="multipart/form-data">
+          <input type="hidden" name="action" value="import_excel">
+          <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+          <div class="admin-form-grid">
+            <div class="admin-field admin-col-6">
+              <label for="ExcelFile">1. Chọn file danh sách (.xlsx hoặc .csv) *</label>
+              <input class="admin-input" type="file" name="ExcelFile" id="ExcelFile" accept=".xlsx,.csv" required>
+            </div>
+            <div class="admin-field admin-col-6">
+              <label for="BatchImages">2. Chọn tất cả hình ảnh thiết bị (chọn nhiều ảnh 1 lần)</label>
+              <input class="admin-input" type="file" name="BatchImages[]" id="BatchImages" accept="image/*" multiple>
+              <small style="color:#64748b;display:block;margin-top:4px;">Tên file ảnh (ví dụ: <code>micro_shure.jpg</code>) khớp tự động với cột <code>TenFileAnh</code> trong Excel.</small>
+            </div>
+          </div>
+          <div class="admin-actions" style="margin-top:14px;">
+            <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-upload"></i> Nhập danh sách thiết bị</button>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -1079,6 +1372,43 @@ admin_render_page_intro(
       }
     })();
   </script>
+<div id="deviceQrModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:9999;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)this.style.display='none';">
+  <div style="background:#fff;border-radius:14px;max-width:360px;width:100%;padding:22px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.25);">
+    <h3 id="qrModalTitle" style="margin:0 0 4px;color:#0f172a;font-size:17px;">Mã QR Thiết bị</h3>
+    <p id="qrModalCode" style="margin:0 0 14px;color:#64748b;font-size:13px;"></p>
+    <img id="qrModalImg" src="" alt="QR Code" style="width:220px;height:220px;border:1px solid #e2e8f0;border-radius:10px;padding:8px;background:#fff;">
+    <p style="font-size:12px;color:#475569;margin:10px 0 16px;">Quét mã bằng camera điện thoại để mở ngay trang mượn nhanh thiết bị.</p>
+    <div style="display:flex;gap:8px;justify-content:center;">
+      <button type="button" class="admin-btn admin-btn-primary" onclick="printDeviceQrLabel()"><i class="fas fa-print"></i> In nhãn QR</button>
+      <button type="button" class="admin-btn admin-btn-soft" onclick="document.getElementById('deviceQrModal').style.display='none';">Đóng</button>
+    </div>
+  </div>
+</div>
+<script>
+function openDeviceQrModal(code, name) {
+  var baseUrl = window.location.origin + (window.location.pathname.indexOf('/SEB/') === 0 ? '/SEB' : '');
+  var targetUrl = baseUrl + '/devices?q=' + encodeURIComponent(code) + '&qr=1';
+  var qrApi = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=' + encodeURIComponent(targetUrl);
+  document.getElementById('qrModalTitle').textContent = name || 'Thiết bị';
+  document.getElementById('qrModalCode').textContent = 'Mã: ' + code;
+  document.getElementById('qrModalImg').src = qrApi;
+  document.getElementById('deviceQrModal').style.display = 'flex';
+}
+function printDeviceQrLabel() {
+  var title = document.getElementById('qrModalTitle').textContent;
+  var code = document.getElementById('qrModalCode').textContent;
+  var imgSrc = document.getElementById('qrModalImg').src;
+  var w = window.open('', '_blank', 'width=400,height=480');
+  if (!w) return;
+  w.document.write('<html><head><title>In nhãn QR - ' + code + '</title></head><body style="font-family:Arial,sans-serif;text-align:center;padding:24px;">'
+    + '<h3 style="margin:0 0 6px;">' + title + '</h3>'
+    + '<div style="margin-bottom:10px;font-weight:bold;">' + code + '</div>'
+    + '<img src="' + imgSrc + '" style="width:220px;height:220px;" onload="window.print();window.close();">'
+    + '<div style="margin-top:8px;font-size:12px;color:#555;">Quét QR để mượn nhanh — SEB THCS Lộc An</div>'
+    + '</body></html>');
+  w.document.close();
+}
+</script>
 <?php admin_render_shell_close(); ?>
 <script>
 // Runtime fallback: ensure modal file-picker UI exists and attach listeners

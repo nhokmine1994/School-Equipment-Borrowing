@@ -204,8 +204,10 @@ function seb_load_json_stats($jsonPath)
 {
   $stats = array(
     'total_devices' => 0,
+    'ready_devices' => 0,
     'maintenance_devices' => 0,
     'borrowed_devices' => 0,
+    'pending_requests' => 0,
   );
 
   if (!is_file($jsonPath)) {
@@ -230,6 +232,8 @@ function seb_load_json_stats($jsonPath)
       $stats['maintenance_devices'] += $quantity;
     }
   }
+
+  $stats['ready_devices'] = max(0, $stats['total_devices'] - $stats['borrowed_devices'] - $stats['maintenance_devices']);
 
   return $stats;
 }
@@ -359,18 +363,17 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
 
     <!-- 2. Navigation -->
     <nav class="nav-bar" id="mainNav">
-      <button class="hamburger-btn" id="hamburgerBtn" aria-label="Mở menu">
+      <button class="hamburger-btn" id="hamburgerBtn" aria-label="Má»Ÿ menu">
         <span></span>
         <span></span>
         <span></span>
       </button>
       <div class="nav-links" id="navLinks">
-        <a href="index.php" class="nav-tab active"><i class="fas fa-house" style="font-size:0.9em;opacity:0.9;"></i> <span>Trang chủ</span></a>
-        <a href="Page/kho_thiet_bi.php" class="nav-tab"><i class="fas fa-boxes-stacked" style="font-size:0.9em;opacity:0.9;"></i> <span>Kho thiết bị</span></a>
-        <a href="Page/dang-ky-phong-hoc.php" class="nav-tab"><i class="fas fa-calendar-check" style="font-size:0.9em;opacity:0.9;"></i> <span>Đăng ký phòng học</span></a>
-        <a href="Page/kho-ca-nhan.php" class="nav-tab"><i class="fas fa-briefcase" style="font-size:0.9em;opacity:0.9;"></i> <span>Kho cá nhân</span></a>
-        <a href="Page/news.php" class="nav-tab"><i class="fas fa-newspaper" style="font-size:0.9em;opacity:0.9;"></i> <span>Tin tức</span></a>
-        <a href="Page/about.php" class="nav-tab"><i class="fas fa-address-book" style="font-size:0.9em;opacity:0.9;"></i> <span>Liên hệ</span></a>
+        <a href="index.php" class="nav-tab active">Trang chủ</a>
+        <a href="Page/kho_thiet_bi.php" class="nav-tab">Kho thiết bị</a>
+        <a href="Page/kho-ca-nhan.php" class="nav-tab">Kho cá nhân</a>
+        <a href="Page/news.php" class="nav-tab">Tin tức</a>
+        <a href="Page/about.php" class="nav-tab">Liên hệ</a>
       </div>
     </nav>
 
@@ -387,16 +390,24 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
     <!-- 4. Hero / Summary Stats -->
     <div class="stats-row">
       <div class="stat-card">
-        <div class="stat-title">THIẾT BỊ HIỆN CÓ</div>
+        <div class="stat-title"><i class="fas fa-boxes-stacked" style="color: #0d8abc; margin-right: 5px;"></i>THIẾT BỊ HIỆN CÓ</div>
         <div class="stat-value"><?php echo number_format((int) $indexStats['total_devices']); ?></div>
       </div>
       <div class="stat-card">
-        <div class="stat-title">BẢO TRÌ</div>
-        <div class="stat-value"><?php echo number_format((int) $indexStats['maintenance_devices']); ?></div>
+        <div class="stat-title"><i class="fas fa-circle-check" style="color: #10b981; margin-right: 5px;"></i>SẴN SÀNG</div>
+        <div class="stat-value"><?php echo number_format((int) ($indexStats['ready_devices'] ?? max(0, $indexStats['total_devices'] - $indexStats['borrowed_devices'] - $indexStats['maintenance_devices']))); ?></div>
       </div>
       <div class="stat-card">
-        <div class="stat-title">ĐANG MƯỢN</div>
+        <div class="stat-title"><i class="fas fa-hand-holding" style="color: #f59e0b; margin-right: 5px;"></i>ĐANG MƯỢN</div>
         <div class="stat-value"><?php echo number_format((int) $indexStats['borrowed_devices']); ?></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-title"><i class="fas fa-hourglass-half" style="color: #8b5cf6; margin-right: 5px;"></i>CHỜ DUYỆT</div>
+        <div class="stat-value"><?php echo number_format((int) ($indexStats['pending_requests'] ?? 0)); ?></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-title"><i class="fas fa-tools" style="color: #ef4444; margin-right: 5px;"></i>BẢO TRÌ</div>
+        <div class="stat-value"><?php echo number_format((int) $indexStats['maintenance_devices']); ?></div>
       </div>
     </div>
 
@@ -491,16 +502,16 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
     <section class="section-wrapper">
       <div class="section-heading">
         <i class="fas fa-bullhorn"></i>
-        Tin vắn & Thành tựu
+        Tin văn & Thành tựu
       </div>
       <div class="maintenance-content">
         <div class="highlight-grid">
           <article class="highlight-card">
-            <h4><i class="fas fa-newspaper"></i> Tin vắn</h4>
+            <h4><i class="fas fa-newspaper"></i> Tin văn</h4>
             <ul class="highlight-list">
-              <li>SEB hoàn tất tối ưu giao diện mobile, cải thiện trải nghiệm mượn/trả trên điện thoại.</li>
-              <li>Thêm bộ lọc theo trạng thái thiết bị để tra cứu nhanh trong giờ lên lớp.</li>
-              <li>Hoàn thiện trang Về dự án và Về chúng tôi với luồng điều hướng trực tiếp.</li>
+              <li>SEB hoàn tất tới ưu giao diện mobile, cải thiện trải nghiệm mượn/trả trên điện thoại.</li>
+              <li>Thêm bộ lọc theo trằng thái thiết bị để tra cứu nhanh trong giờ lên lớp.</li>
+              <li>Hoàn thiện trang Về dự án và Về chúng tôi với lượng điều hướng trực tiếp.</li>
             </ul>
           </article>
 

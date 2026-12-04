@@ -8,7 +8,6 @@ import './index.css';
 import '../CSS/main.css';
 import '../CSS/kho.css';
 import '../CSS/kho-pages.css';
-import '../CSS/dang-ky-phong.css';
 import '../CSS/news.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(

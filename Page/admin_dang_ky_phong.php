@@ -1,4 +1,6 @@
 <?php
+header('Location: admin_panel.php');
+exit;
 include '../connect.php';
 require_once 'admin_auth.php';
 require_admin();

@@ -7,7 +7,6 @@ const routeTitleMap = {
   '/dashboard': 'SEB | Dashboard',
   '/devices': 'SEB | Thiết bị',
   '/borrow': 'SEB | Mượn trả',
-  '/rooms': 'SEB | Phòng học',
   '/personal': 'SEB | Kho cá nhân',
   '/profile': 'SEB | Hồ sơ',
   '/news': 'Tin tức & Thông báo — SEB Lộc An',

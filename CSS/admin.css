@@ -930,3 +930,12 @@ body.admin-theme {
     justify-content: flex-end;
   }
 }
+
+/* Fix horizontal table clipping on admin pages */
+.admin-card-body {
+  overflow-x: auto;
+}
+.admin-table {
+  width: 100%;
+  min-width: 600px;
+}

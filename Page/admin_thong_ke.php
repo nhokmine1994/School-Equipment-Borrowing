@@ -68,9 +68,9 @@ if ($borrowStmt) {
 
 // 3. Top Borrowed Devices (Thiết bị mượn nhiều nhất)
 $topDevices = [];
-$topDeviceSql = "SELECT TOP 5 TenThietBi, SUM(SoLuong) as TotalBorrowed 
+$topDeviceSql = "SELECT TOP 5 TenThietBi, SUM(CAST(SoLuong AS INT)) as TotalBorrowed 
                  FROM {$tableName} 
-                 WHERE {$borrowStatusColumn} NOT IN ('rejected', 'từ chối', '2', 'pending', 'chờ duyệt', 'waiting', '3')
+                 WHERE LOWER(CAST({$borrowStatusColumn} AS NVARCHAR(50))) NOT IN (N'rejected', N'từ chối', N'2', N'pending', N'chờ duyệt', N'waiting', N'3')
                  GROUP BY TenThietBi 
                  ORDER BY TotalBorrowed DESC";
 $topDeviceStmt = sqlsrv_query($conn, $topDeviceSql);

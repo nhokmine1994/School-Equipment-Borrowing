@@ -54,7 +54,6 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
             <div class="nav-links" id="navLinks">
                 <a href="../index.php" class="nav-tab">Trang chủ</a>
                 <a href="kho_thiet_bi.php" class="nav-tab">Kho thiết bị</a>
-                <a href="dang-ky-phong-hoc.php" class="nav-tab">Đăng ký phòng học</a>
                 <a href="kho-ca-nhan.php" class="nav-tab active">Kho cá nhân</a>
                 <a href="news.php" class="nav-tab">Tin tức</a>
                 <a href="about.php" class="nav-tab">Liên hệ</a>
@@ -110,21 +109,6 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
                     </div>
 
                     <div id="pagination-container" class="pagination"></div>
-
-                    <section id="my-room-bookings-section" class="my-room-bookings-section">
-                        <h2 class="my-room-bookings-title">Phòng học của tôi</h2>
-                        <p class="my-room-bookings-desc">Danh sách các ca phòng học bạn đã đăng ký gần đây.</p>
-                        <div class="my-room-filter-row">
-                            <select id="my-room-filter-room" class="my-room-filter-select">
-                                <option value="">Tất cả phòng</option>
-                            </select>
-                            <select id="my-room-filter-day" class="my-room-filter-select">
-                                <option value="">Tất cả ngày</option>
-                            </select>
-                            <input id="my-room-filter-keyword" class="my-room-filter-input" type="text" placeholder="Tìm theo mục đích / ca học...">
-                        </div>
-                        <div id="my-room-bookings-list" class="my-room-bookings-list"></div>
-                    </section>
                 </main>
             </div>
         </section>

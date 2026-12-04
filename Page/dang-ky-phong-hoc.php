@@ -1,4 +1,6 @@
 <?php
+header('Location: ../index.php');
+exit;
 session_start();
 $is_logged_in = !empty($_SESSION['user']) && !empty($_SESSION['user']['username']);
 $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';

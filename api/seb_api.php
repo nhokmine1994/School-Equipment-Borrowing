@@ -157,31 +157,44 @@ switch ($action) {
 
     case 'dashboard_summary':
         $stats = function_exists('seb_load_index_dashboard_stats') ? seb_load_index_dashboard_stats($conn) : [];
-        $summary = [
-            'total_devices' => (int) ($stats['total_devices'] ?? 0),
-            'maintenance_devices' => (int) ($stats['maintenance_devices'] ?? 0),
-            'borrowed_devices' => (int) ($stats['borrowed_devices'] ?? 0),
-            'total_rooms' => 0,
-            'pending_requests' => 0,
-        ];
+        $totalDev = (int) ($stats['total_devices'] ?? 0);
+        $maintDev = (int) ($stats['maintenance_devices'] ?? 0);
+        $borrDev = (int) ($stats['borrowed_devices'] ?? 0);
+        $readyDev = (int) ($stats['ready_devices'] ?? max(0, $totalDev - $maintDev - $borrDev));
+        $pendingReq = (int) ($stats['pending_requests'] ?? 0);
+        $totalUsers = (int) ($stats['total_users'] ?? 0);
 
-        $roomStmt = @sqlsrv_query($conn, 'SELECT COUNT(DISTINCT SoPhong) AS c FROM DangKyPhong');
-        if ($roomStmt && ($roomRow = sqlsrv_fetch_array($roomStmt, SQLSRV_FETCH_ASSOC))) {
-            $summary['total_rooms'] = (int) ($roomRow['c'] ?? 0);
-        }
-
-        $pendingId = seb_resolve_borrow_status_id($conn, 'pending');
-        $pendingStatus = seb_resolve_phieu_muon_status_column($conn);
-        if (!empty($pendingId['ok']) && !empty($pendingStatus['ok'])) {
-            $pendStmt = @sqlsrv_query(
-                $conn,
-                'SELECT COUNT(*) AS c FROM PhieuMuon WHERE [' . str_replace(']', ']]', $pendingStatus['column']) . '] = ?',
-                [(int) $pendingId['id']]
-            );
-            if ($pendStmt && ($pendRow = sqlsrv_fetch_array($pendStmt, SQLSRV_FETCH_ASSOC))) {
-                $summary['pending_requests'] = (int) ($pendRow['c'] ?? 0);
+        if ($pendingReq === 0) {
+            $pendingId = seb_resolve_borrow_status_id($conn, 'pending');
+            $pendingStatus = seb_resolve_phieu_muon_status_column($conn);
+            if (!empty($pendingId['ok']) && !empty($pendingStatus['ok'])) {
+                $pendStmt = @sqlsrv_query(
+                    $conn,
+                    'SELECT COUNT(*) AS c FROM PhieuMuon WHERE [' . str_replace(']', ']]', $pendingStatus['column']) . '] = ?',
+                    [(int) $pendingId['id']]
+                );
+                if ($pendStmt && ($pendRow = sqlsrv_fetch_array($pendStmt, SQLSRV_FETCH_ASSOC))) {
+                    $pendingReq = (int) ($pendRow['c'] ?? 0);
+                }
             }
         }
+
+        if ($totalUsers === 0) {
+            $uStmt = @sqlsrv_query($conn, 'SELECT COUNT(*) AS c FROM TaiKhoan');
+            if ($uStmt && ($uRow = sqlsrv_fetch_array($uStmt, SQLSRV_FETCH_ASSOC))) {
+                $totalUsers = (int) ($uRow['c'] ?? 0);
+            }
+        }
+
+        $summary = [
+            'total_devices' => $totalDev,
+            'ready_devices' => $readyDev,
+            'borrowed_devices' => $borrDev,
+            'pending_requests' => $pendingReq,
+            'maintenance_devices' => $maintDev,
+            'total_users' => $totalUsers,
+            'total_rooms' => 0,
+        ];
 
         seb_json_response(['ok' => true, 'summary' => $summary]);
 
@@ -625,7 +638,12 @@ switch ($action) {
                         $dateStr = $ts ? date('d/m/Y', $ts) : '';
                     }
 
-                    $noiDung = trim((string) ($row['NoiDung'] ?? ''));
+                    $rawNoiDung = trim((string) ($row['NoiDung'] ?? ''));
+                    $extractedImages = [];
+                    if (preg_match_all('/\[IMG:(https?:\/\/[^\]]+)\]/i', $rawNoiDung, $imgMatches)) {
+                        $extractedImages = array_values(array_unique(array_map('trim', $imgMatches[1])));
+                    }
+                    $noiDung = trim((string) preg_replace('/\[IMG:https?:\/\/[^\]]+\]\s*/i', '', $rawNoiDung));
                     $items[] = [
                         'id' => (int) ($row['MaThongBao'] ?? 0),
                         'category' => $key,
@@ -633,6 +651,8 @@ switch ($action) {
                         'title' => mb_substr($noiDung !== '' ? $noiDung : $loai, 0, 80),
                         'content' => $noiDung,
                         'excerpt' => mb_substr($noiDung !== '' ? $noiDung : $loai, 0, 120),
+                        'image' => $extractedImages[0] ?? '',
+                        'images' => $extractedImages,
                         'date' => $dateStr,
                         'readTime' => max(1, (int) ceil(mb_strlen($noiDung, 'UTF-8') / 300)) . ' phút',
                         'views' => '',
@@ -652,7 +672,10 @@ switch ($action) {
                 'featured' => [
                     'category' => $first['category'],
                     'title' => $first['title'],
+                    'content' => $first['content'],
                     'excerpt' => $first['content'] !== '' ? $first['content'] : $first['title'],
+                    'image' => $first['image'] ?? '',
+                    'images' => $first['images'] ?? [],
                     'date' => $first['date'],
                     'readTime' => $first['readTime'],
                     'views' => '',

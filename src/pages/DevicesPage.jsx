@@ -17,6 +17,7 @@ function placeholder(label) {
 export default function DevicesPage() {
   const [devices, setDevices] = useState(fallback);
   const [query, setQuery] = useState(() => (new URLSearchParams(window.location.search)).get('q') || '');
+  const [isQrMode] = useState(() => (new URLSearchParams(window.location.search)).get('qr') === '1');
   const [category, setCategory] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
@@ -42,11 +43,12 @@ export default function DevicesPage() {
 
   const categories = useMemo(() => [...new Set(devices.map((item) => item.category).filter(Boolean))], [devices]);
   const subjects = useMemo(() => [...new Set(devices.map((item) => item.subject).filter(Boolean))], [devices]);
-  const visible = devices.filter((item) => (
-    item.name.toLowerCase().includes(query.toLowerCase())
-    && (!category || item.category === category)
-    && (!subject || item.subject === subject)
-  ));
+  const visible = devices.filter((item) => {
+    const q = query.trim().toLowerCase();
+    const matchText = !q || item.name.toLowerCase().includes(q) || String(item.id || '').toLowerCase().includes(q);
+    return matchText && (!category || item.category === category) && (!subject || item.subject === subject);
+  });
+  const qrMatchedDevice = isQrMode && query.trim() ? visible[0] || null : null;
 
   const borrow = async (device) => {
     setMessage(''); setError('');
@@ -116,6 +118,29 @@ export default function DevicesPage() {
 
         <main className="content">
           <h1>Kho Thiết Bị</h1>
+          {qrMatchedDevice ? (
+            <div style={{ background: '#f0f9ff', border: '2px solid #0d8abc', borderRadius: 12, padding: 16, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#0369a1', textTransform: 'uppercase' }}>
+                  <i className="fas fa-qrcode" style={{ marginRight: 6 }} />Quét mã QR thành công — Mượn nhanh 1 chạm
+                </div>
+                <h3 style={{ margin: '4px 0', color: '#0f172a' }}>{qrMatchedDevice.name} ({qrMatchedDevice.id})</h3>
+                <div style={{ fontSize: 13, color: '#475569' }}>
+                  Còn lại: <strong>{qrMatchedDevice.quantity}</strong> · Trạng thái: <strong>{qrMatchedDevice.status}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-borrow"
+                disabled={isUnavailable(qrMatchedDevice)}
+                onClick={() => borrow(qrMatchedDevice)}
+                style={{ padding: '10px 20px', fontSize: 14, fontWeight: 700 }}
+              >
+                <i className="fas fa-bolt" style={{ marginRight: 6 }} />
+                {isUnavailable(qrMatchedDevice) ? borrowButtonText(qrMatchedDevice) : 'Mượn ngay'}
+              </button>
+            </div>
+          ) : null}
           <div className="search-bar kho-search-wrap">
             <input
               type="text"

@@ -20,11 +20,13 @@ async function requestJson(action, query = {}) {
 }
 
 const fallbackDashboardSummary = {
-  total_devices: 128,
-  maintenance_devices: 0,
-  borrowed_devices: 36,
-  total_rooms: 12,
+  total_devices: 631,
+  ready_devices: 566,
+  borrowed_devices: 65,
   pending_requests: 8,
+  maintenance_devices: 0,
+  total_users: 42,
+  total_rooms: 0,
 };
 
 const fallbackDevices = [

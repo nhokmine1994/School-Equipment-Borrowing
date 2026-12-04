@@ -584,7 +584,7 @@ function seb_fetch_devices_map($conn)
     // Danh sách thiết bị "đã thanh lý / ngưng sử dụng" (IDActive=1) — loại khỏi mọi luồng công cộng:
     // không xuất hiện trong danh sách, không thể mượn, không thêm được vào kho cá nhân.
     $liquidatedCodes = [];
-    $inactiveStmt = @sqlsrv_query($conn, 'SELECT MaThietBi FROM Kho WHERE IDActive = 1');
+    $inactiveStmt = @sqlsrv_query($conn, 'SELECT MaThietBi FROM Kho WHERE IDActive IS NOT NULL AND IDActive <> 2');
     if ($inactiveStmt) {
         while ($row = sqlsrv_fetch_array($inactiveStmt, SQLSRV_FETCH_ASSOC)) {
             $code = trim((string) ($row['MaThietBi'] ?? ''));
@@ -959,8 +959,11 @@ function seb_load_index_dashboard_stats($conn)
 {
     $stats = [
         'total_devices' => 0,
+        'ready_devices' => 0,
         'maintenance_devices' => 0,
         'borrowed_devices' => 0,
+        'pending_requests' => 0,
+        'total_users' => 0,
     ];
 
     if (empty($conn) || !function_exists('sqlsrv_query')) {
@@ -976,6 +979,7 @@ function seb_load_index_dashboard_stats($conn)
     $khoStmt = sqlsrv_query($conn, $khoSql);
     if ($khoStmt && ($khoRow = sqlsrv_fetch_array($khoStmt, SQLSRV_FETCH_ASSOC))) {
         $stats['total_devices'] = (int) ($khoRow['TongTonKho'] ?? 0);
+        $stats['ready_devices'] = (int) ($khoRow['SanSang'] ?? 0);
         $stats['maintenance_devices'] = (int) ($khoRow['BaoTri'] ?? 0);
     } else {
         $fallbackStmt = sqlsrv_query($conn, 'EXEC sp_XemKho');
@@ -987,6 +991,8 @@ function seb_load_index_dashboard_stats($conn)
 
                 if ($status === 'Bảo trì') {
                     $stats['maintenance_devices'] += $qty;
+                } elseif ($status === 'Sẵn sàng') {
+                    $stats['ready_devices'] += $qty;
                 }
             }
         }
@@ -1010,6 +1016,28 @@ function seb_load_index_dashboard_stats($conn)
         if ($overviewStmt && ($overview = sqlsrv_fetch_array($overviewStmt, SQLSRV_FETCH_ASSOC))) {
             $stats['borrowed_devices'] = (int) ($overview['DangMuon'] ?? 0);
         }
+    }
+
+    $pendingStatus = seb_resolve_borrow_status_id($conn, 'pending');
+    if (!empty($statusInfo['ok']) && !empty($pendingStatus['ok'])) {
+        $statusCol = '[' . str_replace(']', ']]', $statusInfo['column']) . ']';
+        $pendSql = "SELECT COUNT(*) AS pending_count
+                    FROM PhieuMuon
+                    WHERE {$statusCol} = ?";
+        $pendStmt = sqlsrv_query($conn, $pendSql, [(int) $pendingStatus['id']]);
+        if ($pendStmt && ($pendRow = sqlsrv_fetch_array($pendStmt, SQLSRV_FETCH_ASSOC))) {
+            $stats['pending_requests'] = (int) ($pendRow['pending_count'] ?? 0);
+        }
+    }
+
+    $userSql = "SELECT COUNT(*) AS Total FROM TaiKhoan";
+    $userStmt = @sqlsrv_query($conn, $userSql);
+    if ($userStmt && ($uRow = sqlsrv_fetch_array($userStmt, SQLSRV_FETCH_ASSOC))) {
+        $stats['total_users'] = (int) ($uRow['Total'] ?? 0);
+    }
+
+    if ($stats['ready_devices'] === 0 && $stats['total_devices'] > 0) {
+        $stats['ready_devices'] = max(0, $stats['total_devices'] - $stats['borrowed_devices'] - $stats['maintenance_devices']);
     }
 
     return $stats;

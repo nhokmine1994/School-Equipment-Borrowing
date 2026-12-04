@@ -8,7 +8,6 @@ import Typography from '@mui/material/Typography';
 import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded';
 import DevicesRoundedIcon from '@mui/icons-material/DevicesRounded';
 import AssignmentReturnRoundedIcon from '@mui/icons-material/AssignmentReturnRounded';
-import MeetingRoomRoundedIcon from '@mui/icons-material/MeetingRoomRounded';
 import AccountCircleRoundedIcon from '@mui/icons-material/AccountCircleRounded';
 import Inventory2RoundedIcon from '@mui/icons-material/Inventory2Rounded';
 import HomeRoundedIcon from '@mui/icons-material/HomeRounded';
@@ -21,7 +20,6 @@ const navItems = [
   { label: 'Dashboard', path: '/dashboard', icon: DashboardRoundedIcon },
   { label: 'Thiết bị', path: '/devices', icon: DevicesRoundedIcon },
   { label: 'Mượn trả', path: '/borrow', icon: AssignmentReturnRoundedIcon },
-  { label: 'Phòng học', path: '/rooms', icon: MeetingRoomRoundedIcon },
   { label: 'Kho cá nhân', path: '/personal', icon: Inventory2RoundedIcon },
   { label: 'Hồ sơ', path: '/profile', icon: AccountCircleRoundedIcon },
 ];

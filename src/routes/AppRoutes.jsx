@@ -6,7 +6,6 @@ import LoginPage from '../pages/LoginPage';
 import DashboardPage from '../pages/DashboardPage';
 import DevicesPage from '../pages/DevicesPage';
 import BorrowPage from '../pages/BorrowPage';
-import RoomsPage from '../pages/RoomsPage';
 import ProfilePage from '../pages/ProfilePage';
 import PersonalPage from '../pages/PersonalPage';
 import NewsPage from '../pages/NewsPage';
@@ -25,7 +24,7 @@ export default function AppRoutes() {
   const authStatus = useSelector((state) => state.app.authStatus);
   const user = useSelector((state) => state.app.user);
 
-  if (authStatus === 'loading' && location.pathname !== '/') {
+  if (authStatus === 'loading' && location.pathname !== '/login') {
     return (
       <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <CircularProgress />
@@ -35,16 +34,15 @@ export default function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/news" element={<NewsPage />} />
-      <Route path="/about" element={<AboutPage />} />
-      <Route path="/ve-chung-toi" element={<TeamPage />} />
-      <Route path="/ve-du-an" element={<ProjectPage />} />
-      <Route path="/devices" element={<DevicesPage />} />
-
       <Route
         path="/login"
-        element={authStatus === 'authenticated' && user?.username ? <Navigate to="/dashboard" replace /> : <LoginPage />}
+        element={
+          authStatus === 'authenticated' && user?.username ? (
+            <Navigate to={location.state?.from?.pathname || '/'} replace />
+          ) : (
+            <LoginPage />
+          )
+        }
       />
 
       <Route
@@ -54,11 +52,17 @@ export default function AppRoutes() {
           </RequireAuth>
         }
       >
+        <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/devices" element={<DevicesPage />} />
         <Route path="/borrow" element={<BorrowPage />} />
-        <Route path="/rooms" element={<RoomsPage />} />
         <Route path="/personal" element={<PersonalPage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/news" element={<NewsPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/ve-chung-toi" element={<TeamPage />} />
+        <Route path="/ve-du-an" element={<ProjectPage />} />
+        <Route path="/rooms" element={<Navigate to="/" replace />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

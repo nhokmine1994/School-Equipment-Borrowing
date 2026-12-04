@@ -112,7 +112,6 @@ while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
             <div class="nav-links" id="navLinks">
                 <a href="../index.php" class="nav-tab">Trang chủ</a>
                 <a href="kho_thiet_bi.php" class="nav-tab active">Kho thiết bị</a>
-                <a href="dang-ky-phong-hoc.php" class="nav-tab">Đăng ký phòng học</a>
                 <a href="kho-ca-nhan.php" class="nav-tab">Kho cá nhân</a>
                 <a href="news.php" class="nav-tab">Tin tức</a>
                 <a href="about.php" class="nav-tab">Liên hệ</a>

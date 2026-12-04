@@ -264,6 +264,25 @@ export default function NewsPage() {
 
               <div className="news-detail-body" style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
                 <div style={{ flex: '1 1 480px', minWidth: 0 }}>
+                  {(() => {
+                    const gallery = Array.isArray(activeArticle.images) && activeArticle.images.length > 0
+                      ? activeArticle.images
+                      : (activeArticle.image ? [activeArticle.image] : []);
+                    return gallery.length > 0 ? (
+                      <div style={{ display: 'grid', gridTemplateColumns: gallery.length === 1 ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 18 }}>
+                        {gallery.map((imgUrl, idx) => (
+                          <a key={idx} href={imgUrl} target="_blank" rel="noreferrer" style={{ display: 'block', borderRadius: 10, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                            <img
+                              src={imgUrl}
+                              alt={`${activeArticle.title} - ảnh ${idx + 1}`}
+                              style={{ width: '100%', maxHeight: gallery.length === 1 ? 380 : 240, objectFit: 'cover', display: 'block' }}
+                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            />
+                          </a>
+                        ))}
+                      </div>
+                    ) : null;
+                  })()}
                   {bodyText.trim() !== '' ? (
                     paragraphs.map((pText, idx) => <p key={idx}>{pText}</p>)
                   ) : (

@@ -62,7 +62,6 @@ function admin_render_nav(string $active = ''): void
         'devices' => ['admin_thiet_bi.php', 'Thiết bị'],
         'users' => ['admin_users.php', 'Người dùng'],
         'borrows' => ['admin_borrows.php', 'Duyệt mượn'],
-        'rooms' => ['admin_dang_ky_phong.php', 'Duyệt phòng'],
         'maintenance' => ['admin_bao_tri.php', 'Bảo trì'],
         'stats' => ['admin_thong_ke.php', 'Thống kê'],
         'news' => ['admin_tin_tuc.php', 'Tin tức'],

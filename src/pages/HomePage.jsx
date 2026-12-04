@@ -7,9 +7,11 @@ import { api } from '../services/api';
 const appBase = window.location.pathname.startsWith('/SEB') ? '/SEB' : '';
 
 const fallbackSummary = [
-  { label: 'THIẾT BỊ HIỆN CÓ', value: 631 },
-  { label: 'BẢO TRÌ', value: 0 },
-  { label: 'ĐANG MƯỢN', value: 65 },
+  { label: 'THIẾT BỊ HIỆN CÓ', value: 631, icon: 'fas fa-boxes-stacked', color: '#0d8abc', path: '/devices' },
+  { label: 'SẴN SÀNG', value: 566, icon: 'fas fa-circle-check', color: '#10b981', path: '/devices' },
+  { label: 'ĐANG MƯỢN', value: 65, icon: 'fas fa-hand-holding', color: '#f59e0b', path: '/borrow' },
+  { label: 'CHỜ DUYỆT', value: 8, icon: 'fas fa-hourglass-half', color: '#8b5cf6', path: '/borrow' },
+  { label: 'BẢO TRÌ', value: 0, icon: 'fas fa-tools', color: '#ef4444' },
 ];
 
 const fallbackRecentBorrows = [
@@ -32,7 +34,7 @@ const partnerLogos = [
 
 const highlightBlocks = [
   {
-    title: 'Tin vắn',
+    title: 'Tin văn',
     icon: 'fas fa-newspaper',
     items: [
       'SEB hoàn tất tối ưu giao diện mobile, cải thiện trải nghiệm mượn/trả trên điện thoại.',
@@ -84,10 +86,18 @@ export default function HomePage() {
     api.getDashboardSummary().then((result) => {
       if (!active || !result?.success) return;
       const data = result.data ?? {};
+      const total = Number(data.total_devices ?? 631);
+      const maint = Number(data.maintenance_devices ?? 0);
+      const borrowed = Number(data.borrowed_devices ?? 0);
+      const ready = Number(data.ready_devices ?? Math.max(0, total - maint - borrowed));
+      const pending = Number(data.pending_requests ?? 0);
+
       setSummary([
-        { label: 'THIẾT BỊ HIỆN CÓ', value: data.total_devices ?? 0 },
-        { label: 'BẢO TRÌ', value: data.maintenance_devices ?? 0 },
-        { label: 'ĐANG MƯỢN', value: data.borrowed_devices ?? 0 },
+        { label: 'THIẾT BỊ HIỆN CÓ', value: total, icon: 'fas fa-boxes-stacked', color: '#0d8abc', path: '/devices' },
+        { label: 'SẴN SÀNG', value: ready, icon: 'fas fa-circle-check', color: '#10b981', path: '/devices' },
+        { label: 'ĐANG MƯỢN', value: borrowed, icon: 'fas fa-hand-holding', color: '#f59e0b', path: '/borrow' },
+        { label: 'CHỜ DUYỆT', value: pending, icon: 'fas fa-hourglass-half', color: '#8b5cf6', path: '/borrow' },
+        { label: 'BẢO TRÌ', value: maint, icon: 'fas fa-tools', color: '#ef4444' },
       ]);
     });
 
@@ -124,9 +134,20 @@ export default function HomePage() {
 
       <div className="stats-row">
         {summary.map((item) => (
-          <div className="stat-card" key={item.label}>
-            <div className="stat-title">{item.label}</div>
-            <div className="stat-value">{Number(item.value).toLocaleString('vi-VN')}</div>
+          <div
+            className="stat-card"
+            key={item.label}
+            style={item.path ? { cursor: 'pointer' } : undefined}
+            onClick={() => item.path && navigate(item.path)}
+            title={item.path ? `Xem ${item.label.toLowerCase()}` : undefined}
+          >
+            <div className="stat-title">
+              {item.icon ? <i className={item.icon} style={{ marginRight: 6, color: item.color || '#0d8abc' }} /> : null}
+              {item.label}
+            </div>
+            <div className="stat-value" style={{ color: item.color || 'var(--text-dark)' }}>
+              {Number(item.value).toLocaleString('vi-VN')}
+            </div>
           </div>
         ))}
       </div>
@@ -225,7 +246,7 @@ export default function HomePage() {
       <section className="section-wrapper">
         <div className="section-heading">
           <i className="fas fa-bullhorn" />
-          Tin vắn &amp; Thành tựu
+          Tin văn &amp; Thành tựu
         </div>
         <div className="maintenance-content">
           <div className="highlight-grid">

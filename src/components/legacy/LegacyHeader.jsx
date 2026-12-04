@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
@@ -18,6 +18,9 @@ export default function LegacyHeader() {
   const dispatch = useDispatch();
   const user = useSelector((state) => state.app.user);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [bellViewedInSession, setBellViewedInSession] = useState(false);
+  const [notifications, setNotifications] = useState([]);
 
   const displayName = useMemo(
     () => user?.name || user?.display_name || user?.username || '',
@@ -25,6 +28,84 @@ export default function LegacyHeader() {
   );
   const isLoggedIn = Boolean(user?.username);
   const userRole = String(user?.role || '').toLowerCase();
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+
+    Promise.all([api.getBorrowList(), api.getDashboardSummary()]).then(([borrowRes, summaryRes]) => {
+      if (!active) return;
+      const items = [];
+      const borrows = Array.isArray(borrowRes?.data) ? borrowRes.data : [];
+      const now = Date.now();
+
+      // Thông báo nhắc trả / quá hạn cho người dùng (và cả admin nếu có mượn)
+      const activeBorrows = borrows.filter((b) =>
+        /duyệt|đang mượn|approved|borrowed/i.test(String(b.status || b.statusLabel || '')),
+      );
+      activeBorrows.forEach((b) => {
+        const dueRaw = b.expectedReturn || b.hanTra || b.returnDate;
+        const dueMs = dueRaw ? Date.parse(dueRaw) : NaN;
+        if (!Number.isNaN(dueMs) && dueMs < now) {
+          items.push({
+            id: `overdue-${b.id || b.borrowId || b.name}`,
+            title: `Quá hạn trả: ${b.name || b.item || 'Thiết bị'}`,
+            desc: 'Vui lòng trả thiết bị sớm để hoàn tất phiếu mượn.',
+            type: 'danger',
+            actionRequired: true,
+            to: '/borrow',
+          });
+        } else {
+          items.push({
+            id: `remind-${b.id || b.borrowId || b.name}`,
+            title: `Nhắc trả: ${b.name || b.item || 'Thiết bị'}`,
+            desc: 'Thiết bị đang trong thời gian mượn của bạn.',
+            type: 'warn',
+            actionRequired: true,
+            to: '/borrow',
+          });
+        }
+      });
+
+      // Thông báo dành riêng cho quản trị viên: báo duyệt, báo quá hạn
+      if (userRole === 'admin') {
+        const pending = Number(summaryRes?.data?.pending_requests ?? 0);
+        if (pending > 0) {
+          items.unshift({
+            id: 'admin-pending',
+            title: `Có ${pending} phiếu mượn chờ duyệt`,
+            desc: 'Bấm để mở trang Duyệt mượn và xử lý ngay.',
+            type: 'info',
+            actionRequired: true,
+            href: `${appBase}/Page/admin_borrows.php`,
+          });
+        }
+      }
+
+      setNotifications(items);
+    });
+
+    return () => { active = false; };
+  }, [isLoggedIn, userRole]);
+
+  const badgeCount = bellViewedInSession ? 0 : notifications.length;
+
+  const handleToggleBell = () => {
+    setMenuOpen(false);
+    setBellOpen((open) => {
+      const next = !open;
+      if (next) {
+        // Ẩn badge ngay khi người dùng mở xem trong phiên hiện tại;
+        // Các mục actionRequired (nhắc trả, báo duyệt, quá hạn) sẽ tự hiện lại khi refresh trang
+        // cho đến khi người dùng thực sự xử lý xong.
+        setBellViewedInSession(true);
+      }
+      return next;
+    });
+  };
 
   const handleLogout = async () => {
     await api.logoutUser();
@@ -58,13 +139,130 @@ export default function LegacyHeader() {
           <div
             className="user-profile-menu"
             id="userProfileMenu"
-            style={{ display: 'flex', position: 'relative' }}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, position: 'relative' }}
           >
+            {/* Chuông thông báo cá nhân & quản trị */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Thông báo"
+                title="Thông báo"
+                onClick={handleToggleBell}
+                style={{ position: 'relative' }}
+              >
+                <i className="fas fa-bell" />
+                {badgeCount > 0 ? (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -4,
+                      right: -4,
+                      minWidth: 19,
+                      height: 19,
+                      borderRadius: 999,
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '0 5px',
+                      border: '2px solid #ffffff',
+                      lineHeight: 1,
+                    }}
+                  >
+                    {badgeCount}
+                  </span>
+                ) : null}
+              </button>
+
+              {bellOpen ? (
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: '120%',
+                    width: 320,
+                    maxWidth: '88vw',
+                    backgroundColor: '#ffffff',
+                    boxShadow: '0 12px 32px rgba(15,23,42,0.18)',
+                    borderRadius: 12,
+                    zIndex: 120,
+                    overflow: 'hidden',
+                    border: '1px solid #e2e8f0',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      background: '#f8fafc',
+                      borderBottom: '1px solid #e2e8f0',
+                      fontWeight: 700,
+                      fontSize: 13.5,
+                      color: '#0f172a',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span><i className="fas fa-bell" style={{ color: '#0d8abc', marginRight: 6 }} />Thông báo cần xử lý</span>
+                    <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 500 }}>{notifications.length} mục</span>
+                  </div>
+                  <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+                    {notifications.length === 0 ? (
+                      <div style={{ padding: 18, textAlign: 'center', fontSize: 13, color: '#64748b' }}>
+                        Không có thông báo nào cần xử lý.
+                      </div>
+                    ) : (
+                      notifications.map((n) => {
+                        const color = n.type === 'danger' ? '#dc2626' : n.type === 'warn' ? '#d97706' : '#0284c7';
+                        const inner = (
+                          <div
+                            style={{
+                              padding: '11px 14px',
+                              borderBottom: '1px solid #f1f5f9',
+                              display: 'grid',
+                              gap: 3,
+                            }}
+                          >
+                            <strong style={{ fontSize: 13, color }}>{n.title}</strong>
+                            <span style={{ fontSize: 12, color: '#475569' }}>{n.desc}</span>
+                          </div>
+                        );
+                        return n.href ? (
+                          <a
+                            key={n.id}
+                            href={n.href}
+                            style={{ textDecoration: 'none', display: 'block' }}
+                            onClick={() => setBellOpen(false)}
+                          >
+                            {inner}
+                          </a>
+                        ) : (
+                          <Link
+                            key={n.id}
+                            to={n.to || '/borrow'}
+                            style={{ textDecoration: 'none', display: 'block' }}
+                            onClick={() => setBellOpen(false)}
+                          >
+                            {inner}
+                          </Link>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
             <button
               type="button"
               className="icon-btn avatar-btn"
               id="avatarBtn"
-              onClick={() => setMenuOpen((value) => !value)}
+              onClick={() => { setBellOpen(false); setMenuOpen((value) => !value); }}
             >
               <img src={`${appBase}/Images/avatar-demo.png`} alt="Avatar" style={avatarStyle} />
             </button>
@@ -109,7 +307,7 @@ export default function LegacyHeader() {
                   <i className="fas fa-cog" /> Cài đặt
                 </a>
                 {userRole === 'admin' ? (
-                  <a href="Page/admin_panel.php" className="dropdown-item">
+                  <a href={`${appBase}/Page/admin_panel.php`} className="dropdown-item">
                     <i className="fas fa-user-shield" /> Chế độ quản trị viên
                   </a>
                 ) : null}
