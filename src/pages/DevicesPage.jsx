@@ -44,11 +44,14 @@ export default function DevicesPage() {
 
   const categories = useMemo(() => [...new Set(devices.map((item) => item.category).filter(Boolean))], [devices]);
   const subjects = useMemo(() => [...new Set(devices.map((item) => item.subject).filter(Boolean))], [devices]);
-  const visible = devices.filter((item) => {
-    const q = query.trim().toLowerCase();
-    const matchText = !q || item.name.toLowerCase().includes(q) || String(item.id || '').toLowerCase().includes(q);
-    return matchText && (!category || item.category === category) && (!subject || item.subject === subject);
-  });
+  const isUnavailable = (device) => /hết|het|hết hàng|unavailable|ngưng|ngung|hỏng|hong|bao tri|bảo trì/i.test(device.status) || device.quantity === 0;
+  const visible = devices
+    .filter((item) => {
+      const q = query.trim().toLowerCase();
+      const matchText = !q || item.name.toLowerCase().includes(q) || String(item.id || '').toLowerCase().includes(q);
+      return matchText && (!category || item.category === category) && (!subject || item.subject === subject);
+    })
+    .sort((a, b) => Number(isUnavailable(a)) - Number(isUnavailable(b)));
   const qrMatchedDevice = isQrMode && query.trim() ? visible[0] || null : null;
 
   const borrow = async (device) => {
@@ -65,7 +68,6 @@ export default function DevicesPage() {
     else setError(result.error);
   };
 
-  const isUnavailable = (device) => /hết|het|hết hàng|unavailable|ngưng|ngung|hỏng|hong|bao tri|bảo trì/i.test(device.status) || device.quantity === 0;
   const borrowButtonText = (device) => {
     if (/hết|het|hết hàng|unavailable|ngưng|ngung|hỏng|hong|bao tri|bảo trì/i.test(device.status)) return 'Chờ nhập kho';
     if (device.quantity === 0) return 'HẾT';
