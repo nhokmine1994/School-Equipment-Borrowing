@@ -98,99 +98,71 @@ function admin_upload_device_image($fieldName, $currentFilename = '')
 $message = '';
 $messageType = 'success';
 $csrf_token = generate_csrf_token();
+require_once __DIR__ . '/../components/excel_template_helper.php';
 
-// === 1. Tải file mẫu Excel (.csv UTF-8 BOM mở trực tiếp bằng Excel) ===
+// === 1. Tải file mẫu Excel (.xlsx thật, 2 sheet: HuongDan + NhapThietBi có Dropdown) ===
 if (isset($_GET['action']) && $_GET['action'] === 'download_template') {
-  header('Content-Type: text/csv; charset=UTF-8');
-  header('Content-Disposition: attachment; filename="mau_nhap_thiet_bi_SEB.csv"');
-  $out = fopen('php://output', 'w');
-  // UTF-8 BOM để Excel hiển thị tiếng Việt không bị lỗi font
-  fwrite($out, "\xEF\xBB\xBF");
-  fputcsv($out, ['TenThietBi', 'MaDanhMuc', 'SoLuong', 'TinhTrang', 'ThongTin', 'PhuKien', 'TenFileAnh']);
-  fputcsv($out, ['Micro không dây Shure BLX', 'AT', '5', 'Sẵn sàng', 'Micro cầm tay không dây phục vụ giảng dạy', 'Đầu thu, 2 tay mic, pin AA', 'micro_shure.jpg']);
-  fputcsv($out, ['Máy chiếu Epson EB-X06', 'TB', '3', 'Sẵn sàng', 'Độ sáng 3600 lumens, độ phân giải XGA', 'Dây HDMI, remote, túi đựng', 'may_chieu_epson.png']);
-  fclose($out);
-  exit;
+  $catMapForTemplate = seb_load_category_map($conn);
+  seb_output_devices_xlsx_template($catMapForTemplate);
 }
 
-// === Helper đọc file .xlsx (không cần thư viện ngoài) ===
-function admin_parse_xlsx_rows($filePath)
-{
-  if (!class_exists('ZipArchive')) {
-    return ['error' => 'Máy chủ chưa bật ZipArchive để đọc file .xlsx. Vui lòng lưu dưới dạng .csv (UTF-8) và thử lại.'];
-  }
-  $zip = new ZipArchive();
-  if ($zip->open($filePath) !== true) {
-    return ['error' => 'Không thể mở file Excel (.xlsx).'];
-  }
+// === 2. Xử lý các thao tác trên bảng Xem trước (Xóa 1 dòng / Hủy / Xác nhận lưu) ===
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array($_POST['action'], ['import_remove_item', 'import_cancel', 'import_confirm'], true)) {
+  if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+    $message = 'CSRF token không hợp lệ. Vui lòng thử lại.';
+    $messageType = 'danger';
+  } else {
+    $act = $_POST['action'];
+    if ($act === 'import_cancel') {
+      unset($_SESSION['excel_import_preview']);
+      $message = 'Đã hủy phiên nhập thiết bị từ Excel.';
+      $messageType = 'success';
+    } elseif ($act === 'import_remove_item') {
+      $rmIdx = (int) ($_POST['item_index'] ?? -1);
+      if (isset($_SESSION['excel_import_preview'][$rmIdx])) {
+        array_splice($_SESSION['excel_import_preview'], $rmIdx, 1);
+        $message = 'Đã xóa 1 thiết bị khỏi danh sách xem trước.';
+      }
+    } elseif ($act === 'import_confirm') {
+      $previewItems = $_SESSION['excel_import_preview'] ?? [];
+      if (empty($previewItems)) {
+        $message = 'Danh sách xem trước đang trống, không có thiết bị nào để nhập.';
+        $messageType = 'danger';
+      } else {
+        $inserted = 0;
+        $skipped = 0;
+        foreach ($previewItems as $item) {
+          $ten = (string) ($item['ten'] ?? '');
+          $danhmuc = (string) ($item['maDanhMuc'] ?? 'TB');
+          $sl = max(1, (int) ($item['soLuong'] ?? 1));
+          $tinhtrang = (string) ($item['tinhTrang'] ?? 'Sẵn sàng');
+          $thongtin = (string) ($item['thongTin'] ?? '');
+          $phukien = (string) ($item['phuKien'] ?? '');
+          $hinh = (string) ($item['hinhAnh'] ?? '');
+          $idActive = 2;
+          $ma = admin_generate_device_code($conn, $danhmuc);
 
-  $sharedStrings = [];
-  $ssXml = $zip->getFromName('xl/sharedStrings.xml');
-  if ($ssXml !== false) {
-    $xml = @simplexml_load_string($ssXml);
-    if ($xml) {
-      foreach ($xml->si as $si) {
-        $text = '';
-        if (isset($si->t)) {
-          $text .= (string) $si->t;
-        }
-        if (isset($si->r)) {
-          foreach ($si->r as $r) {
-            $text .= (string) $r->t;
+          $sql = "INSERT INTO Kho (MaThietBi, TenThietBi, MaDanhMuc, SoLuong, TinhTrang, HinhAnh, ThongTin, PhuKien, IDActive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+          $params = array(&$ma, &$ten, &$danhmuc, &$sl, &$tinhtrang, &$hinh, &$thongtin, &$phukien, &$idActive);
+          $stmt = sqlsrv_prepare($conn, $sql, $params);
+          if ($stmt && sqlsrv_execute($stmt)) {
+            $inserted++;
+          } else {
+            $skipped++;
           }
         }
-        $sharedStrings[] = $text;
+        unset($_SESSION['excel_import_preview']);
+        $message = "Đã xác nhận và nhập thành công {$inserted} thiết bị vào kho" . ($skipped > 0 ? " (bỏ qua {$skipped} dòng lỗi)." : '.');
+        $messageType = $inserted > 0 ? 'success' : 'danger';
+        if ($inserted > 0) {
+          add_admin_notification($conn, 'device', 'Nhập thiết bị từ Excel', "Đã nhập hàng loạt {$inserted} thiết bị vào kho.", 'admin_thiet_bi.php');
+        }
       }
     }
   }
-
-  $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
-  $zip->close();
-  if ($sheetXml === false) {
-    return ['error' => 'Không tìm thấy sheet1 trong file Excel.'];
-  }
-
-  $sheet = @simplexml_load_string($sheetXml);
-  if (!$sheet || !isset($sheet->sheetData)) {
-    return ['error' => 'Cấu trúc file Excel không hợp lệ.'];
-  }
-
-  $rows = [];
-  foreach ($sheet->sheetData->row as $row) {
-    $rowData = [];
-    foreach ($row->c as $cell) {
-      $ref = (string) $cell['r'];
-      $colLetters = preg_replace('/[^A-Z]/i', '', $ref);
-      $colIdx = 0;
-      for ($i = 0; $i < strlen($colLetters); $i++) {
-        $colIdx = $colIdx * 26 + (ord(strtoupper($colLetters[$i])) - 64);
-      }
-      $colIdx = max(0, $colIdx - 1);
-      $type = (string) $cell['t'];
-      $val = '';
-      if ($type === 's') {
-        $ssIdx = (int) $cell->v;
-        $val = $sharedStrings[$ssIdx] ?? '';
-      } elseif ($type === 'inlineStr') {
-        $val = (string) ($cell->is->t ?? '');
-      } else {
-        $val = (string) ($cell->v ?? '');
-      }
-      $rowData[$colIdx] = trim($val);
-    }
-    if (!empty($rowData)) {
-      $maxCol = max(array_keys($rowData));
-      $normalized = [];
-      for ($c = 0; $c <= $maxCol; $c++) {
-        $normalized[] = $rowData[$c] ?? '';
-      }
-      $rows[] = $normalized;
-    }
-  }
-  return ['rows' => $rows];
 }
 
-// === 2. Xử lý nhập danh sách thiết bị từ Excel/CSV + Upload nhiều ảnh ===
+// === 3. Upload file Excel/CSV + nhiều ảnh -> Tạo danh sách Xem trước (chưa lưu DB) ===
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'import_excel') {
   if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
     $message = 'CSRF token không hợp lệ. Vui lòng thử lại.';
@@ -229,7 +201,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $parseError = '';
 
     if ($ext === 'xlsx') {
-      $parsed = admin_parse_xlsx_rows($tmpPath);
+      $parsed = seb_parse_devices_xlsx($tmpPath);
       if (!empty($parsed['error'])) {
         $parseError = $parsed['error'];
       } else {
@@ -272,67 +244,86 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         return -1;
       };
 
-      $colTen = $findCol(['tenthietbi', 'tên thiết bị', 'ten_thiet_bi', 'ten']);
-      $colDm = $findCol(['madanhmuc', 'mã danh mục', 'danhmuc', 'danh mục']);
-      $colSl = $findCol(['soluong', 'số lượng', 'so_luong']);
-      $colTt = $findCol(['tinhtrang', 'tình trạng', 'trangthai']);
-      $colInfo = $findCol(['thongtin', 'thông tin', 'mota', 'mô tả']);
-      $colPk = $findCol(['phukien', 'phụ kiện']);
-      $colImg = $findCol(['tenfileanh', 'hinhanh', 'hình ảnh', 'anh', 'image']);
+      $colTen = $findCol(['tên thiết bị', 'tenthietbi', 'ten_thiet_bi', 'ten']);
+      $colDm = $findCol(['danh mục', 'madanhmuc', 'mã danh mục', 'danhmuc']);
+      $colSl = $findCol(['số lượng', 'soluong', 'so_luong']);
+      $colTt = $findCol(['tình trạng', 'tinhtrang', 'trangthai']);
+      $colInfo = $findCol(['thông tin', 'thongtin', 'mota', 'mô tả']);
+      $colPk = $findCol(['phụ kiện', 'phukien']);
+      $colImg = $findCol(['tên hình ảnh', 'tenfileanh', 'hinhanh', 'hình ảnh', 'anh', 'image']);
 
       if ($colTen < 0) {
-        $message = 'Không tìm thấy cột TenThietBi trong file. Vui lòng dùng đúng file mẫu.';
+        $message = 'Không tìm thấy cột "Tên thiết bị" trong file. Vui lòng dùng đúng file mẫu .xlsx.';
         $messageType = 'danger';
       } else {
-        $inserted = 0;
-        $skipped = 0;
+        // Tạo bảng ánh xạ Tên danh mục (chữ) -> Mã danh mục
+        $catMap = seb_load_category_map($conn);
+        $nameToCode = [];
+        $codeToName = [];
+        foreach ($catMap as $cCode => $cName) {
+          $cCodeTrim = trim((string) $cCode);
+          $cNameTrim = trim((string) $cName);
+          if ($cCodeTrim !== '') {
+            $codeToName[$cCodeTrim] = $cNameTrim !== '' ? $cNameTrim : $cCodeTrim;
+            $nameToCode[mb_strtolower($cCodeTrim, 'UTF-8')] = $cCodeTrim;
+            if ($cNameTrim !== '') {
+              $nameToCode[mb_strtolower($cNameTrim, 'UTF-8')] = $cCodeTrim;
+            }
+          }
+        }
+        $defaultCode = !empty($codeToName) ? (string) array_key_first($codeToName) : 'TB';
+
+        $previewList = [];
         for ($r = 1; $r < count($rows); $r++) {
           $row = $rows[$r];
           $ten = trim((string) ($row[$colTen] ?? ''));
           if ($ten === '') {
             continue;
           }
-          $danhmuc = $colDm >= 0 ? trim((string) ($row[$colDm] ?? 'TB')) : 'TB';
-          if ($danhmuc === '') $danhmuc = 'TB';
+          $rawCat = $colDm >= 0 ? trim((string) ($row[$colDm] ?? '')) : '';
+          $rawCatLower = mb_strtolower($rawCat, 'UTF-8');
+          $resolvedCode = $nameToCode[$rawCatLower] ?? ($rawCat !== '' ? $rawCat : $defaultCode);
+          $resolvedName = $codeToName[$resolvedCode] ?? ($rawCat !== '' ? $rawCat : $resolvedCode);
+
           $sl = $colSl >= 0 ? max(1, (int) ($row[$colSl] ?? 1)) : 1;
           $tinhtrang = $colTt >= 0 && trim((string) ($row[$colTt] ?? '')) !== '' ? trim((string) $row[$colTt]) : 'Sẵn sàng';
           $thongtin = $colInfo >= 0 ? trim((string) ($row[$colInfo] ?? '')) : '';
           $phukien = $colPk >= 0 ? trim((string) ($row[$colPk] ?? '')) : '';
           $rawImg = $colImg >= 0 ? trim((string) ($row[$colImg] ?? '')) : '';
-          $idActive = 2;
 
-          $ma = admin_generate_device_code($conn, $danhmuc);
           $hinh = '';
           if ($rawImg !== '') {
             $rawLower = mb_strtolower($rawImg, 'UTF-8');
             $rawBase = mb_strtolower(pathinfo($rawLower, PATHINFO_FILENAME), 'UTF-8');
-            if (isset($uploadedImageMap[$rawLower])) {
-              $hinh = $uploadedImageMap[$rawLower];
-            } elseif (isset($uploadedImageMap[$rawBase])) {
+            if (isset($uploadedImageMap[$rawBase])) {
               $hinh = $uploadedImageMap[$rawBase];
+            } elseif (isset($uploadedImageMap[$rawLower])) {
+              $hinh = $uploadedImageMap[$rawLower];
             } elseif (file_exists(__DIR__ . '/../Images/devices/' . basename($rawImg))) {
               $hinh = basename($rawImg);
             }
-          } else {
-            $maLower = mb_strtolower($ma, 'UTF-8');
-            if (isset($uploadedImageMap[$maLower])) {
-              $hinh = $uploadedImageMap[$maLower];
-            }
           }
 
-          $sql = "INSERT INTO Kho (MaThietBi, TenThietBi, MaDanhMuc, SoLuong, TinhTrang, HinhAnh, ThongTin, PhuKien, IDActive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-          $params = array(&$ma, &$ten, &$danhmuc, &$sl, &$tinhtrang, &$hinh, &$thongtin, &$phukien, &$idActive);
-          $stmt = sqlsrv_prepare($conn, $sql, $params);
-          if ($stmt && sqlsrv_execute($stmt)) {
-            $inserted++;
-          } else {
-            $skipped++;
-          }
+          $previewList[] = [
+            'ten' => $ten,
+            'tenDanhMuc' => $resolvedName,
+            'maDanhMuc' => $resolvedCode,
+            'soLuong' => $sl,
+            'tinhTrang' => $tinhtrang,
+            'thongTin' => $thongtin,
+            'phuKien' => $phukien,
+            'tenAnhGoc' => $rawImg,
+            'hinhAnh' => $hinh,
+          ];
         }
-        $message = "Đã nhập thành công {$inserted} thiết bị từ file Excel" . ($skipped > 0 ? " (bỏ qua {$skipped} dòng lỗi)." : '.');
-        $messageType = $inserted > 0 ? 'success' : 'danger';
-        if ($inserted > 0) {
-          add_admin_notification($conn, 'device', 'Nhập thiết bị từ Excel', "Đã nhập hàng loạt {$inserted} thiết bị vào kho.", 'admin_thiet_bi.php');
+
+        if (empty($previewList)) {
+          $message = 'Không tìm thấy dòng thiết bị hợp lệ nào trong sheet NhapThietBi.';
+          $messageType = 'danger';
+        } else {
+          $_SESSION['excel_import_preview'] = $previewList;
+          $message = 'Đã đọc ' . count($previewList) . ' thiết bị từ file Excel. Vui lòng kiểm tra bảng xem trước bên dưới rồi bấm "Xác nhận nhập vào kho".';
+          $messageType = 'success';
         }
       }
     }
@@ -875,11 +866,11 @@ admin_render_page_intro(
     <section class="admin-card" style="margin:16px;" id="nhap-excel">
       <div class="admin-card-head">
         <div>
-          <h2 class="admin-card-title"><i class="fas fa-file-excel" style="color:#16a34a;margin-right:8px;"></i>Nhập thiết bị hàng loạt từ Excel</h2>
-          <p class="admin-card-note">Tải file mẫu, điền danh sách thiết bị và chọn toàn bộ ảnh thiết bị cùng lúc để hệ thống tự khớp theo cột <code>TenFileAnh</code>.</p>
+          <h2 class="admin-card-title"><i class="fas fa-file-excel" style="color:#16a34a;margin-right:8px;"></i>Nhập thiết bị hàng loạt từ Excel (.xlsx)</h2>
+          <p class="admin-card-note">File mẫu <code>.xlsx</code> gồm 2 sheet (<strong>HuongDan</strong> &amp; <strong>NhapThietBi</strong>) có sẵn danh sách chọn Danh mục bằng chữ. Cột <code>Tên hình ảnh</code> chỉ cần nhập tên thuần (không cần đuôi .jpg/.png).</p>
         </div>
         <a class="admin-btn admin-btn-soft" href="admin_thiet_bi.php?action=download_template" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
-          <i class="fas fa-download"></i> Tải file mẫu Excel (.csv)
+          <i class="fas fa-download"></i> Tải file mẫu Excel (.xlsx)
         </a>
       </div>
       <div class="admin-card-body">
@@ -888,19 +879,92 @@ admin_render_page_intro(
           <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
           <div class="admin-form-grid">
             <div class="admin-field admin-col-6">
-              <label for="ExcelFile">1. Chọn file danh sách (.xlsx hoặc .csv) *</label>
+              <label for="ExcelFile">1. Chọn file Excel danh sách (.xlsx) *</label>
               <input class="admin-input" type="file" name="ExcelFile" id="ExcelFile" accept=".xlsx,.csv" required>
             </div>
             <div class="admin-field admin-col-6">
               <label for="BatchImages">2. Chọn tất cả hình ảnh thiết bị (chọn nhiều ảnh 1 lần)</label>
               <input class="admin-input" type="file" name="BatchImages[]" id="BatchImages" accept="image/*" multiple>
-              <small style="color:#64748b;display:block;margin-top:4px;">Tên file ảnh (ví dụ: <code>micro_shure.jpg</code>) khớp tự động với cột <code>TenFileAnh</code> trong Excel.</small>
+              <small style="color:#64748b;display:block;margin-top:4px;">Chỉ cần ghi tên ảnh không đuôi trong Excel (vd: <code>micro_shure</code>) — hệ thống tự khớp với file ảnh bạn chọn.</small>
             </div>
           </div>
           <div class="admin-actions" style="margin-top:14px;">
-            <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-upload"></i> Nhập danh sách thiết bị</button>
+            <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-eye"></i> Tải lên &amp; Xem trước danh sách</button>
           </div>
         </form>
+
+        <?php $excelPreview = $_SESSION['excel_import_preview'] ?? []; if (!empty($excelPreview)): ?>
+          <div style="margin-top:22px;padding-top:18px;border-top:2px dashed #cbd5e1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;color:#0f4c81;font-size:16px;"><i class="fas fa-list-check" style="margin-right:6px;"></i>Bảng xem trước thiết bị sẽ nhập (<?php echo count($excelPreview); ?> mục)</h3>
+                <p style="margin:4px 0 0;font-size:12.5px;color:#64748b;">Kiểm tra kỹ thông tin bên dưới. Bạn có thể bấm <strong>Xóa</strong> để loại bỏ mục không muốn nhập, sau đó nhấn <strong>Xác nhận nhập vào kho</strong> hoặc <strong>Hủy bỏ</strong>.</p>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <form method="POST" style="margin:0;">
+                  <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                  <input type="hidden" name="action" value="import_confirm">
+                  <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-check"></i> Xác nhận nhập vào kho</button>
+                </form>
+                <form method="POST" style="margin:0;" onsubmit="return confirm('Hủy bỏ toàn bộ danh sách xem trước này?');">
+                  <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                  <input type="hidden" name="action" value="import_cancel">
+                  <button type="submit" class="admin-btn admin-btn-danger"><i class="fas fa-times"></i> Hủy bỏ</button>
+                </form>
+              </div>
+            </div>
+
+            <div style="overflow-x:auto;">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th style="width:48px;">STT</th>
+                    <th style="width:72px;">Ảnh</th>
+                    <th>Tên thiết bị</th>
+                    <th>Danh mục (Mã)</th>
+                    <th style="width:80px;">SL</th>
+                    <th>Tình trạng</th>
+                    <th>Thông tin / Phụ kiện</th>
+                    <th style="width:86px;text-align:center;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <?php foreach ($excelPreview as $pIdx => $pItem): ?>
+                    <tr>
+                      <td><?php echo $pIdx + 1; ?></td>
+                      <td>
+                        <?php if (!empty($pItem['hinhAnh'])): ?>
+                          <img src="../Images/devices/<?php echo htmlspecialchars($pItem['hinhAnh']); ?>" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;">
+                        <?php else: ?>
+                          <span style="font-size:11px;color:#94a3b8;">Chưa có</span>
+                        <?php endif; ?>
+                      </td>
+                      <td style="font-weight:600;color:#0f172a;"><?php echo htmlspecialchars($pItem['ten']); ?></td>
+                      <td>
+                        <?php echo htmlspecialchars($pItem['tenDanhMuc']); ?>
+                        <span class="admin-chip admin-chip-primary" style="font-size:11px;margin-left:4px;"><?php echo htmlspecialchars($pItem['maDanhMuc']); ?></span>
+                      </td>
+                      <td><strong><?php echo (int) $pItem['soLuong']; ?></strong></td>
+                      <td><?php echo htmlspecialchars($pItem['tinhTrang']); ?></td>
+                      <td style="font-size:12.5px;color:#475569;">
+                        <?php if (!empty($pItem['thongTin'])): ?><div><?php echo htmlspecialchars($pItem['thongTin']); ?></div><?php endif; ?>
+                        <?php if (!empty($pItem['phuKien'])): ?><div style="color:#64748b;"><em>PK: <?php echo htmlspecialchars($pItem['phuKien']); ?></em></div><?php endif; ?>
+                      </td>
+                      <td style="text-align:center;">
+                        <form method="POST" style="margin:0;">
+                          <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                          <input type="hidden" name="action" value="import_remove_item">
+                          <input type="hidden" name="item_index" value="<?php echo (int) $pIdx; ?>">
+                          <button type="submit" class="admin-btn admin-btn-danger" style="padding:4px 10px;font-size:12px;" title="Xóa mục này"><i class="fas fa-trash"></i> Xóa</button>
+                        </form>
+                      </td>
+                    </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        <?php endif; ?>
       </div>
     </section>
 
