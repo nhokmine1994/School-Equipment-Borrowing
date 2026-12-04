@@ -329,7 +329,7 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
   <div class="system-container">
     <header class="header-banner">
       <div class="header-logo-box">
-        <img src="Images/logo.png" alt="Logo BÌNH SƠN">
+        <img src="Images/logo.jpg" alt="Logo BÌNH SƠN">
       </div>
       <div class="header-title-group">
         <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>
@@ -547,7 +547,7 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
               <img src="Images/nhataitro-6.png" alt="Nhà tài trợ 6">
             </div>
             <div class="partner-logo-item">
-              <img src="Images/logo.png" alt="Logo trường THCS BÌNH SƠN">
+              <img src="Images/logo.jpg" alt="Logo trường THCS BÌNH SƠN">
             </div>
           </div>
         </div>

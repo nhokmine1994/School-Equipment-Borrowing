@@ -91,7 +91,7 @@ while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
     <div class="system-container">
         <header class="header-banner">
             <div class="header-logo-box">
-                <img src="../Images/logo.png" alt="Logo BÌNH SƠN">
+                <img src="../Images/logo.jpg" alt="Logo BÌNH SƠN">
             </div>
             <div class="header-title-group">
                 <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>

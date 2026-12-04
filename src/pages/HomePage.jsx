@@ -29,7 +29,7 @@ const partnerLogos = [
   'nhataitro-4.png',
   'nhataitro-5.png',
   'nhataitro-6.png',
-  'logo.png',
+  'logo.jpg',
 ];
 
 const highlightBlocks = [

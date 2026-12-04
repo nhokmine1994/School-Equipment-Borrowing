@@ -444,7 +444,7 @@ export default function TeamPage() {
       role: form.role.trim(),
       phone: form.phone.trim(),
       email: form.email.trim(),
-       image: form.image.trim() || `${appBase}/Images/logo.png`,
+       image: form.image.trim() || `${appBase}/Images/logo.jpg`,
       note: form.note.trim(),
     };
 

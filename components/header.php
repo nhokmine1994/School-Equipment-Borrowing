@@ -1,7 +1,7 @@
 <header class="site-header">
   <div class="header-container">
     <div class="brand">
-      <img src="../Images/logo.png" alt="Logo" class="logo" />
+      <img src="../Images/logo.jpg" alt="Logo" class="logo" />
     </div>
 
     <div class="brand-text center-title">

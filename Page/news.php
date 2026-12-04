@@ -33,7 +33,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
     <!-- 1. Header -->
     <header class="header-banner">
       <div class="header-logo-box">
-        <img src="../Images/logo.png" alt="Logo BÌNH SƠN">
+        <img src="../Images/logo.jpg" alt="Logo BÌNH SƠN">
       </div>
       <div class="header-title-group">
         <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>

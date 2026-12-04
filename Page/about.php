@@ -95,7 +95,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
     <!-- Header -->
     <header class="header-banner">
       <div class="header-logo-box">
-        <img src="../Images/logo.png" alt="Logo BÌNH SƠN">
+        <img src="../Images/logo.jpg" alt="Logo BÌNH SƠN">
       </div>
       <div class="header-title-group">
         <h2>TRƯỜNG TRUNG HỌC CƠ SỞ BÌNH SƠN</h2>
@@ -139,7 +139,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
                   Về dự án
                 </div>
                 <div class="equipment-img-box">
-                  <img src="../Images/logo.png" alt="Về dự án">
+                  <img src="../Images/logo.jpg" alt="Về dự án">
                 </div>
                 <div class="equipment-name">SEB - Hệ thống mượn/trả thiết bị</div>
                 <div class="team-contact">

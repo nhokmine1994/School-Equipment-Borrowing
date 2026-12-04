@@ -90,7 +90,7 @@ export default function AboutPage() {
                 <div className="equipment-info">
                   <div className="equipment-time">Về dự án</div>
                   <div className="equipment-img-box">
-                    <img src={`${appBase}/Images/logo.png`} alt="Về dự án" />
+                    <img src={`${appBase}/Images/logo.jpg`} alt="Về dự án" />
                   </div>
                   <div className="equipment-name">SEB - Hệ thống mượn/trả thiết bị</div>
                   <div className="team-contact">

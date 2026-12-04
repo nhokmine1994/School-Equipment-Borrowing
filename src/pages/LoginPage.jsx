@@ -78,7 +78,7 @@ export default function LoginPage() {
           }}
         >
           <img
-            src={`${appBase}/Images/logo.png`}
+            src={`${appBase}/Images/logo.jpg`}
             alt="Logo Trường THCS BÌNH SƠN"
             style={{
               width: 72,
