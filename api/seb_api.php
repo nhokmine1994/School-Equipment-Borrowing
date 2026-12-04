@@ -186,6 +186,14 @@ switch ($action) {
             }
         }
 
+        $unreadReports = 0;
+        if (!empty($conn) && function_exists('sqlsrv_query')) {
+            $repStmt = @sqlsrv_query($conn, "SELECT COUNT(*) AS c FROM AdminNotifications WHERE LOWER(CAST(Type AS NVARCHAR(50))) IN (N'damage', N'bug') AND ISNULL(IsRead, 0) = 0");
+            if ($repStmt && ($repRow = sqlsrv_fetch_array($repStmt, SQLSRV_FETCH_ASSOC))) {
+                $unreadReports = (int) ($repRow['c'] ?? 0);
+            }
+        }
+
         $summary = [
             'total_devices' => $totalDev,
             'ready_devices' => $readyDev,
@@ -193,6 +201,7 @@ switch ($action) {
             'pending_requests' => $pendingReq,
             'maintenance_devices' => $maintDev,
             'total_users' => $totalUsers,
+            'unread_reports' => $unreadReports,
             'total_rooms' => 0,
         ];
 
@@ -717,7 +726,7 @@ switch ($action) {
             if (!empty($conn) && function_exists('sqlsrv_query')) {
                 @sqlsrv_query(
                     $conn,
-                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'damage', ?, ?, 'admin_bao_tri.php', GETDATE(), 0)",
+                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'damage', ?, ?, 'admin_bao_cao.php', GETDATE(), 0)",
                     [$notifTitle, $notifBody]
                 );
             }
@@ -731,7 +740,7 @@ switch ($action) {
             if (!empty($conn) && function_exists('sqlsrv_query')) {
                 @sqlsrv_query(
                     $conn,
-                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'bug', ?, ?, 'admin_panel.php', GETDATE(), 0)",
+                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'bug', ?, ?, 'admin_bao_cao.php', GETDATE(), 0)",
                     [$notifTitle, $notifBody]
                 );
             }

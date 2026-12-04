@@ -70,8 +70,19 @@ export default function LegacyHeader() {
         }
       });
 
-      // Thông báo dành riêng cho quản trị viên: báo duyệt, báo quá hạn
+      // Thông báo dành riêng cho quản trị viên: báo duyệt, báo hỏng & báo lỗi chưa tiếp nhận
       if (userRole === 'admin') {
+        const unreadReports = Number(summaryRes?.data?.unread_reports ?? 0);
+        if (unreadReports > 0) {
+          items.unshift({
+            id: 'admin-reports',
+            title: `Có ${unreadReports} báo hỏng / báo lỗi mới`,
+            desc: 'Bấm để mở trang Tiếp nhận Báo hỏng & Lỗi và xác nhận.',
+            type: 'danger',
+            actionRequired: true,
+            href: `${appBase}/Page/admin_bao_cao.php`,
+          });
+        }
         const pending = Number(summaryRes?.data?.pending_requests ?? 0);
         if (pending > 0) {
           items.unshift({

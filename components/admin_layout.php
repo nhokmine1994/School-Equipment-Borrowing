@@ -62,6 +62,7 @@ function admin_render_nav(string $active = ''): void
         'devices' => ['admin_thiet_bi.php', 'Thiết bị', 'fa-boxes-stacked'],
         'users' => ['admin_users.php', 'Người dùng', 'fa-users'],
         'borrows' => ['admin_borrows.php', 'Duyệt mượn', 'fa-clipboard-check'],
+        'reports' => ['admin_bao_cao.php', 'Báo hỏng & Lỗi', 'fa-triangle-exclamation'],
         'maintenance' => ['admin_bao_tri.php', 'Bảo trì', 'fa-tools'],
         'stats' => ['admin_thong_ke.php', 'Thống kê', 'fa-chart-pie'],
         'news' => ['admin_tin_tuc.php', 'Tin tức', 'fa-newspaper'],
