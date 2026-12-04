@@ -39,9 +39,7 @@ export default function NewsPage() {
 
       const data = result.data ?? emptyNews;
       const articles = Array.isArray(data.articles) ? data.articles : [];
-      if (articles.length > 0) {
-        setNews({ ...emptyNews, ...data, articles });
-      }
+      setNews({ ...emptyNews, ...data, articles });
     });
 
     return () => {

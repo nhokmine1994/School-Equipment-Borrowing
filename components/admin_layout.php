@@ -119,6 +119,48 @@ function admin_render_shell_close(): void
     </main>
     </div>
   </div>
+  <button type="button" id="adminBackToTop" title="Về đầu trang" aria-label="Về đầu trang"
+    style="display:none;position:fixed;right:20px;bottom:22px;z-index:900;width:40px;height:40px;border-radius:50%;border:1px solid #cbd5e1;background:#ffffff;color:#0f4c81;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(15,23,42,0.16);align-items:center;justify-content:center;">
+    <i class="fas fa-arrow-up"></i>
+  </button>
+  <script>
+  (function () {
+    // 1. Nút về đầu trang cho tất cả trang Admin
+    var topBtn = document.getElementById('adminBackToTop');
+    if (topBtn) {
+      window.addEventListener('scroll', function () {
+        topBtn.style.display = window.scrollY > 240 ? 'inline-flex' : 'none';
+      }, { passive: true });
+      topBtn.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+
+    // 2. Popup thông báo tự tắt sau 5s (hoặc click ra ngoài) cho mọi thao tác thêm/sửa/xóa/đăng ký
+    var flash = document.querySelector('.admin-flash');
+    if (flash && flash.textContent.trim() !== '') {
+      var isErr = flash.classList.contains('admin-flash-danger');
+      var overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.42);backdrop-filter:blur(2px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+      overlay.innerHTML =
+        '<div style="background:#fff;border-radius:14px;max-width:410px;width:100%;padding:24px;text-align:center;box-shadow:0 22px 55px rgba(15,23,42,0.26);">' +
+          '<div style="width:52px;height:52px;border-radius:50%;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;font-size:24px;background:' + (isErr ? '#fee2e2;color:#dc2626;' : '#dcfce7;color:#16a34a;') + '">' +
+            '<i class="fas ' + (isErr ? 'fa-circle-exclamation' : 'fa-check-circle') + '"></i>' +
+          '</div>' +
+          '<h3 style="margin:0 0 8px;font-size:17px;color:#0f172a;">' + (isErr ? 'Thông báo lỗi' : 'Thao tác thành công') + '</h3>' +
+          '<p style="margin:0 0 14px;font-size:14px;color:#475569;line-height:1.5;">' + flash.textContent.trim().replace(/</g, '&lt;') + '</p>' +
+          '<div style="font-size:11.5px;color:#94a3b8;margin-bottom:12px;">Tự động đóng sau 5 giây hoặc nhấn ra ngoài để đóng</div>' +
+          '<button type="button" id="adminPopupOkBtn" class="admin-btn admin-btn-primary" style="padding:8px 22px;">Đã hiểu</button>' +
+        '</div>';
+      document.body.appendChild(overlay);
+      var closePopup = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) closePopup(); });
+      var okBtn = document.getElementById('adminPopupOkBtn');
+      if (okBtn) okBtn.addEventListener('click', closePopup);
+      setTimeout(closePopup, 5000);
+    }
+  })();
+  </script>
 </body>
 </html>
 HTML;

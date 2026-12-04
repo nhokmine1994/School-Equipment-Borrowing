@@ -26,6 +26,95 @@ function seb_xlsx_build_cell($colIdx, $rowNum, $value, $styleIdx = 0, $isNumeric
 }
 
 /**
+ * Pure-PHP ZIP builder (không cần extension ZipArchive của PHP).
+ */
+function seb_pure_zip_build(array $files): string
+{
+    $data = '';
+    $centralDir = '';
+    $offset = 0;
+    $count = 0;
+
+    foreach ($files as $name => $content) {
+        $name = str_replace('\\', '/', (string) $name);
+        $content = (string) $content;
+        $uncLen = strlen($content);
+        $crc = crc32($content);
+        if (function_exists('gzdeflate')) {
+            $zdata = gzdeflate($content, 6);
+            $method = 8; // deflate
+        } else {
+            $zdata = $content;
+            $method = 0; // store
+        }
+        $cLen = strlen($zdata);
+        $nameLen = strlen($name);
+
+        // Local file header
+        $localHeader = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, $method, 0, 0, $crc, $cLen, $uncLen, $nameLen, 0)
+            . $name
+            . $zdata;
+
+        $data .= $localHeader;
+
+        // Central directory header
+        $centralDir .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, $method, 0, 0, $crc, $cLen, $uncLen, $nameLen, 0, 0, 0, 0, 0, $offset)
+            . $name;
+
+        $offset += strlen($localHeader);
+        $count++;
+    }
+
+    $cdSize = strlen($centralDir);
+    $endRecord = pack('VvvvvVVv', 0x06054b50, 0, 0, $count, $count, $cdSize, $offset, 0);
+
+    return $data . $centralDir . $endRecord;
+}
+
+/**
+ * Pure-PHP ZIP reader (đọc được file .xlsx ngay cả khi máy chủ không bật ZipArchive).
+ */
+function seb_pure_zip_read(string $filePath): array
+{
+    $raw = @file_get_contents($filePath);
+    if ($raw === false || strlen($raw) < 22) {
+        return [];
+    }
+    $eocdPos = strrpos($raw, "\x50\x4b\x05\x06");
+    if ($eocdPos === false) {
+        return [];
+    }
+    $eocd = unpack('Vsig/vdisk/vcdDisk/ventriesDisk/ventriesTotal/VcdSize/VcdOffset/vcommentLen', substr($raw, $eocdPos, 22));
+    $cdOffset = (int) ($eocd['cdOffset'] ?? 0);
+    $entriesTotal = (int) ($eocd['entriesTotal'] ?? 0);
+
+    $files = [];
+    $pos = $cdOffset;
+    for ($i = 0; $i < $entriesTotal; $i++) {
+        if ($pos + 46 > strlen($raw)) break;
+        $hdr = unpack('Vsig/vverMade/vverNeed/vflag/vmethod/vtime/vdate/Vcrc/VcLen/VuLen/vnameLen/vextraLen/vcommentLen/vdisk/vintAttr/VextAttr/VlocalOffset', substr($raw, $pos, 46));
+        if (($hdr['sig'] ?? 0) !== 0x02014b50) break;
+        $name = substr($raw, $pos + 46, $hdr['nameLen']);
+        $pos += 46 + $hdr['nameLen'] + $hdr['extraLen'] + $hdr['commentLen'];
+
+        $lOff = (int) $hdr['localOffset'];
+        if ($lOff + 30 > strlen($raw)) continue;
+        $lh = unpack('Vsig/vver/vflag/vmethod/vtime/vdate/Vcrc/VcLen/VuLen/vnameLen/vextraLen', substr($raw, $lOff, 30));
+        $dataStart = $lOff + 30 + $lh['nameLen'] + $lh['extraLen'];
+        $compData = substr($raw, $dataStart, $hdr['cLen']);
+        if ($hdr['method'] === 0) {
+            $files[$name] = $compData;
+        } elseif ($hdr['method'] === 8 && function_exists('gzinflate')) {
+            $inflated = @gzinflate($compData);
+            if ($inflated !== false) {
+                $files[$name] = $inflated;
+            }
+        }
+    }
+    return $files;
+}
+
+/**
  * Tạo và xuất file Excel mẫu (.xlsx) gồm 2 sheet:
  * - Sheet 1: HuongDan (Hướng dẫn nhập liệu + bảng danh mục hợp lệ)
  * - Sheet 2: NhapThietBi (Bảng nhập thiết bị có sẵn Dropdown Danh mục & Tình trạng)
@@ -83,13 +172,13 @@ function seb_output_devices_xlsx_template(array $categoryMap)
         foreach ($rData as $cIdx => $val) {
             $style = 0;
             if ($rNum === 1) {
-                $style = 1; // Title banner
+                $style = 1;
             } elseif ($rNum === 2) {
-                $style = 4; // Note italic/blue
+                $style = 4;
             } elseif ($rNum === 4 || $rNum === 13) {
-                $style = 2; // Table header
+                $style = 2;
             } elseif (($rNum >= 5 && $rNum <= 11) || $rNum >= $catStartRow) {
-                $style = 3; // Bordered cell
+                $style = 3;
             }
             $sheet1Xml .= seb_xlsx_build_cell($cIdx, $rNum, $val, $style, false);
         }
@@ -123,14 +212,12 @@ function seb_output_devices_xlsx_template(array $categoryMap)
         . '</cols>'
         . '<sheetData>';
 
-    // Header row
     $sheet2Xml .= '<row r="1" ht="24" customHeight="1">';
     foreach ($s2Headers as $cIdx => $hText) {
         $sheet2Xml .= seb_xlsx_build_cell($cIdx, 1, $hText, 2, false);
     }
     $sheet2Xml .= '</row>';
 
-    // Sample rows
     foreach ($s2Samples as $i => $sample) {
         $rNum = $i + 2;
         $sheet2Xml .= '<row r="' . $rNum . '" ht="20" customHeight="1">';
@@ -140,7 +227,6 @@ function seb_output_devices_xlsx_template(array $categoryMap)
         $sheet2Xml .= '</row>';
     }
 
-    // Empty bordered rows 4..30 for neat appearance
     for ($rNum = 4; $rNum <= 30; $rNum++) {
         $sheet2Xml .= '<row r="' . $rNum . '">';
         for ($cIdx = 0; $cIdx < 7; $cIdx++) {
@@ -160,7 +246,6 @@ function seb_output_devices_xlsx_template(array $categoryMap)
         . '</dataValidations>'
         . '</worksheet>';
 
-    // --- Styles XML ---
     $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         . '<fonts count="4">'
@@ -225,48 +310,36 @@ function seb_output_devices_xlsx_template(array $categoryMap)
         . '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
         . '</Relationships>';
 
-    $tmpFile = tempnam(sys_get_temp_dir(), 'seb_tpl_');
-    $zip = new ZipArchive();
-    if ($zip->open($tmpFile, ZipArchive::OVERWRITE) !== true) {
-        header('Content-Type: text/plain; charset=UTF-8');
-        echo 'Không thể tạo file Excel (.xlsx).';
-        exit;
-    }
-
-    $zip->addFromString('[Content_Types].xml', $contentTypesXml);
-    $zip->addFromString('_rels/.rels', $relsXml);
-    $zip->addFromString('xl/workbook.xml', $workbookXml);
-    $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRelsXml);
-    $zip->addFromString('xl/styles.xml', $stylesXml);
-    $zip->addFromString('xl/worksheets/sheet1.xml', $sheet1Xml);
-    $zip->addFromString('xl/worksheets/sheet2.xml', $sheet2Xml);
-    $zip->close();
+    $xlsxBinary = seb_pure_zip_build([
+        '[Content_Types].xml' => $contentTypesXml,
+        '_rels/.rels' => $relsXml,
+        'xl/workbook.xml' => $workbookXml,
+        'xl/_rels/workbook.xml.rels' => $wbRelsXml,
+        'xl/styles.xml' => $stylesXml,
+        'xl/worksheets/sheet1.xml' => $sheet1Xml,
+        'xl/worksheets/sheet2.xml' => $sheet2Xml,
+    ]);
 
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="mau_nhap_thiet_bi_SEB.xlsx"');
-    header('Content-Length: ' . filesize($tmpFile));
-    readfile($tmpFile);
-    @unlink($tmpFile);
+    header('Content-Length: ' . strlen($xlsxBinary));
+    echo $xlsxBinary;
     exit;
 }
 
 /**
- * Đọc file .xlsx: tự động ưu tiên sheet "NhapThietBi" (sheet2), fallback sang sheet1 nếu chỉ có 1 sheet.
+ * Đọc file .xlsx bằng pure PHP (không cần ZipArchive).
  */
 function seb_parse_devices_xlsx($filePath)
 {
-    if (!class_exists('ZipArchive')) {
-        return ['error' => 'Máy chủ chưa bật ZipArchive để đọc file .xlsx.'];
-    }
-    $zip = new ZipArchive();
-    if ($zip->open($filePath) !== true) {
-        return ['error' => 'Không thể mở file Excel (.xlsx).'];
+    $entries = seb_pure_zip_read($filePath);
+    if (empty($entries)) {
+        return ['error' => 'Không thể mở hoặc đọc file Excel (.xlsx).'];
     }
 
     $sharedStrings = [];
-    $ssXml = $zip->getFromName('xl/sharedStrings.xml');
-    if ($ssXml !== false) {
-        $xml = @simplexml_load_string($ssXml);
+    if (isset($entries['xl/sharedStrings.xml'])) {
+        $xml = @simplexml_load_string($entries['xl/sharedStrings.xml']);
         if ($xml) {
             foreach ($xml->si as $si) {
                 $text = '';
@@ -283,13 +356,7 @@ function seb_parse_devices_xlsx($filePath)
         }
     }
 
-    // Ưu tiên đọc sheet2 (NhapThietBi) nếu tồn tại, không thì đọc sheet1
-    $sheetXml = $zip->getFromName('xl/worksheets/sheet2.xml');
-    if ($sheetXml === false) {
-        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
-    }
-    $zip->close();
-
+    $sheetXml = $entries['xl/worksheets/sheet2.xml'] ?? ($entries['xl/worksheets/sheet1.xml'] ?? false);
     if ($sheetXml === false) {
         return ['error' => 'Không tìm thấy dữ liệu sheet trong file Excel.'];
     }

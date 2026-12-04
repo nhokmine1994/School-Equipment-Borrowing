@@ -11,6 +11,13 @@ export default function FloatingFeedbackWidget() {
   const [detail, setDetail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState({ tone: '', text: '' });
+  const [showTop, setShowTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 240);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     if (mode === 'damage' && devices.length === 0) {
@@ -81,6 +88,31 @@ export default function FloatingFeedbackWidget() {
           alignItems: 'flex-end',
         }}
       >
+        {showTop ? (
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            title="Về đầu trang"
+            aria-label="Về đầu trang"
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: '50%',
+              border: '1px solid #cbd5e1',
+              background: 'rgba(255, 255, 255, 0.94)',
+              color: '#0f4c81',
+              fontSize: 15,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 6px 16px rgba(15, 23, 42, 0.14)',
+            }}
+          >
+            <i className="fas fa-arrow-up" />
+          </button>
+        ) : null}
+
         <button
           type="button"
           onClick={() => openModal('damage')}

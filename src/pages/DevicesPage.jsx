@@ -23,6 +23,30 @@ export default function DevicesPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [activeDevice, setActiveDevice] = useState(null);
+  const [borrowQty, setBorrowQty] = useState(1);
+  const [borrowStart, setBorrowStart] = useState('');
+  const [borrowReturn, setBorrowReturn] = useState('');
+  const [popupMsg, setPopupMsg] = useState(null);
+
+  const toLocalInput = (date) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+
+  const openDeviceModal = (device) => {
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    setBorrowQty(1);
+    setBorrowStart(toLocalInput(now));
+    setBorrowReturn(toLocalInput(tomorrow));
+    setActiveDevice(device);
+  };
+
+  useEffect(() => {
+    if (!popupMsg) return;
+    const timer = setTimeout(() => setPopupMsg(null), 5000);
+    return () => clearTimeout(timer);
+  }, [popupMsg]);
 
   useEffect(() => {
     let active = true;
@@ -54,18 +78,35 @@ export default function DevicesPage() {
     .sort((a, b) => Number(isUnavailable(a)) - Number(isUnavailable(b)));
   const qrMatchedDevice = isQrMode && query.trim() ? visible[0] || null : null;
 
-  const borrow = async (device) => {
+  const borrow = async (device, qty = 1, ngayMuon = '', hanTra = '') => {
     setMessage(''); setError('');
-    const result = await api.createBorrowRequest({ maThietBi: String(device.dbId || device.id), soLuong: 1 });
-    if (result.success) setMessage(result.data?.message || `Đã gửi yêu cầu mượn ${device.name}.`);
-    else setError(result.error);
+    const result = await api.createBorrowRequest({
+      maThietBi: String(device.dbId || device.id),
+      soLuong: Math.max(1, Number(qty) || 1),
+      ngayMuon: ngayMuon || undefined,
+      hanTra: hanTra || undefined,
+    });
+    if (result.success) {
+      setPopupMsg({
+        title: 'Đăng ký mượn thành công!',
+        text: `Thiết bị "${device.name}" (SL: ${Math.max(1, Number(qty) || 1)}) của bạn đã được đăng ký. Vui lòng chờ quản trị viên phê duyệt.`,
+      });
+    } else {
+      setError(result.error);
+    }
   };
 
   const addPersonal = async (device) => {
     setMessage(''); setError('');
     const result = await api.addPersonalDevice(String(device.dbId || device.id));
-    if (result.success) setMessage(result.data?.message || 'Đã thêm thiết bị vào kho cá nhân.');
-    else setError(result.error);
+    if (result.success) {
+      setPopupMsg({
+        title: 'Đã thêm vào kho cá nhân',
+        text: result.data?.message || `Đã thêm "${device.name}" vào kho cá nhân của bạn.`,
+      });
+    } else {
+      setError(result.error);
+    }
   };
 
   const borrowButtonText = (device) => {
@@ -172,8 +213,8 @@ export default function DevicesPage() {
                   <div
                     className="device-image"
                     style={{ cursor: 'pointer' }}
-                    title="Nhấn để xem cấu hình chi tiết"
-                    onClick={() => setActiveDevice(device)}
+                    title="Nhấn để xem cấu hình chi tiết & đăng ký mượn"
+                    onClick={() => openDeviceModal(device)}
                   >
                     <img
                       src={assetPath(device.image) || placeholder(device.id)}
@@ -185,8 +226,8 @@ export default function DevicesPage() {
                   <div className="device-info">
                     <h3
                       style={{ cursor: 'pointer', color: '#2563eb', transition: 'color 0.2s' }}
-                      title="Nhấn để xem thông tin chi tiết"
-                      onClick={() => setActiveDevice(device)}
+                      title="Nhấn để xem thông tin chi tiết & đăng ký mượn"
+                      onClick={() => openDeviceModal(device)}
                     >
                       {device.name}
                     </h3>
@@ -201,7 +242,7 @@ export default function DevicesPage() {
                   </div>
                   <div className="device-actions">
                     <div className="action-controls">
-                      <button type="button" className="btn-borrow" disabled={unavailable} onClick={() => borrow(device)}>
+                      <button type="button" className="btn-borrow" disabled={unavailable} onClick={() => openDeviceModal(device)}>
                         {borrowButtonText(device)}
                       </button>
                       <button type="button" className="btn-add" onClick={() => addPersonal(device)}>Thêm</button>
@@ -265,6 +306,45 @@ export default function DevicesPage() {
                   ) : null}
                 </div>
               </div>
+              {!isUnavailable(activeDevice) ? (
+                <div style={{ marginTop: 16, padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'grid', gap: 10 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f4c81' }}>
+                    <i className="fas fa-calendar-alt" style={{ marginRight: 6 }} />Thông tin đăng ký mượn
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+                      Số lượng mượn *
+                      <input
+                        type="number"
+                        min={1}
+                        max={Math.max(1, Number(activeDevice.quantity) || 1)}
+                        value={borrowQty}
+                        onChange={(e) => setBorrowQty(Math.max(1, Math.min(Number(activeDevice.quantity) || 1, Number(e.target.value) || 1)))}
+                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13.5 }}
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+                      Thời gian mượn *
+                      <input
+                        type="datetime-local"
+                        value={borrowStart}
+                        onChange={(e) => setBorrowStart(e.target.value)}
+                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+                      Thời gian trả dự kiến *
+                      <input
+                        type="datetime-local"
+                        value={borrowReturn}
+                        onChange={(e) => setBorrowReturn(e.target.value)}
+                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : null}
+
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
                 <button
                   type="button"
@@ -277,12 +357,33 @@ export default function DevicesPage() {
                   type="button"
                   className="btn-borrow"
                   disabled={isUnavailable(activeDevice)}
-                  onClick={() => { borrow(activeDevice); setActiveDevice(null); }}
+                  onClick={() => { borrow(activeDevice, borrowQty, borrowStart, borrowReturn); setActiveDevice(null); }}
                 >
-                  <i className="fas fa-hand-holding" style={{ marginRight: 6 }} />{borrowButtonText(activeDevice)}
+                  <i className="fas fa-hand-holding" style={{ marginRight: 6 }} />{isUnavailable(activeDevice) ? borrowButtonText(activeDevice) : 'Xác nhận mượn'}
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {popupMsg ? (
+        <div
+          className="maint-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPopupMsg(null)}
+        >
+          <div className="maint-modal-dialog" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ width: 56, height: 56, borderRadius: '50%', background: '#dcfce7', color: '#16a34a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, marginBottom: 12 }}>
+              <i className="fas fa-check-circle" />
+            </div>
+            <h3 style={{ margin: '0 0 8px', color: '#0f172a', fontSize: 18 }}>{popupMsg.title}</h3>
+            <p style={{ margin: '0 0 16px', color: '#475569', fontSize: 14, lineHeight: 1.5 }}>{popupMsg.text}</p>
+            <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 12 }}>Tự động đóng sau 5 giây hoặc nhấn ra ngoài để đóng</div>
+            <button type="button" className="btn-borrow" onClick={() => setPopupMsg(null)} style={{ padding: '8px 22px' }}>
+              Đã hiểu
+            </button>
           </div>
         </div>
       ) : null}

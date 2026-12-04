@@ -97,6 +97,7 @@ function admin_upload_device_image($fieldName, $currentFilename = '')
 
 $message = '';
 $messageType = 'success';
+$newlyCreatedDeviceCode = '';
 $csrf_token = generate_csrf_token();
 require_once __DIR__ . '/../components/excel_template_helper.php';
 
@@ -359,7 +360,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
       $params = array(&$ma, &$ten, &$danhmuc, &$sl, &$tinhtrang, &$hinh, &$thongtin, &$phukien, &$idActive);
       $stmt = sqlsrv_prepare($conn, $sql, $params);
       if ($stmt && sqlsrv_execute($stmt)) {
-        $message = 'Thêm thiết bị thành công.';
+        $message = 'Thêm thiết bị thành công (' . $ten . ' — Mã: ' . $ma . ').';
+        $newlyCreatedDeviceCode = $ma;
         add_admin_notification($conn, 'device', 'Thiết bị mới', 'Đã thêm thiết bị ' . $ten . ' (' . $ma . ').', 'admin_thiet_bi.php');
       } else {
         $message = 'Thêm thiết bị thất bại.';
@@ -767,7 +769,7 @@ admin_render_page_intro(
               $editPayloadJson = htmlspecialchars(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8');
             ?>
             <?php $visibleFlag = ((int)($d['IDActive'] ?? 2) === 2); ?>
-            <article class="admin-device-card admin-device-card-mini<?php echo $visibleFlag ? '' : ' inactive'; ?>" data-search="<?php echo htmlspecialchars(mb_strtolower(trim(($ma . ' ' . $ten . ' ' . ($d['TenDanhMuc'] ?? $d['DanhMuc'] ?? '') . ' ' . ($d['ThongTin'] ?? '') . ' ' . ($d['PhuKien'] ?? ''))), 'UTF-8')); ?>" data-status="<?php echo htmlspecialchars(mb_strtolower((string)$mappedStatus, 'UTF-8')); ?>" data-idactive="<?php echo (int)($d['IDActive'] ?? 2); ?>" onclick='openDeviceEditModal(<?php echo $editPayloadJson; ?>)' style="cursor:pointer;">
+            <article class="admin-device-card admin-device-card-mini<?php echo $visibleFlag ? '' : ' inactive'; ?>" data-code="<?php echo $ma; ?>" data-search="<?php echo htmlspecialchars(mb_strtolower(trim(($ma . ' ' . $ten . ' ' . ($d['TenDanhMuc'] ?? $d['DanhMuc'] ?? '') . ' ' . ($d['ThongTin'] ?? '') . ' ' . ($d['PhuKien'] ?? ''))), 'UTF-8')); ?>" data-status="<?php echo htmlspecialchars(mb_strtolower((string)$mappedStatus, 'UTF-8')); ?>" data-idactive="<?php echo (int)($d['IDActive'] ?? 2); ?>" onclick='openDeviceEditModal(<?php echo $editPayloadJson; ?>)' style="cursor:pointer;">
               <div class="admin-device-cover">
                 <?php if ($imgPath): ?>
                   <img src="<?php echo $imgPath; ?>" alt="<?php echo $ten; ?>">
@@ -1473,6 +1475,20 @@ function printDeviceQrLabel() {
   w.document.close();
 }
 </script>
+<?php if (!empty($newlyCreatedDeviceCode)): ?>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var targetCode = <?php echo json_encode($newlyCreatedDeviceCode); ?>;
+  var card = document.querySelector('.admin-device-card[data-code="' + targetCode.replace(/"/g, '\\"') + '"]');
+  if (card) {
+    card.classList.add('seb-new-highlight');
+    setTimeout(function () {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 250);
+  }
+});
+</script>
+<?php endif; ?>
 <?php admin_render_shell_close(); ?>
 <script>
 // Runtime fallback: ensure modal file-picker UI exists and attach listeners
