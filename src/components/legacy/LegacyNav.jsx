@@ -3,7 +3,6 @@ import { NavLink } from 'react-router-dom';
 
 const navItems = [
   { label: 'Trang chủ', to: '/', end: true },
-  { label: 'Dashboard', to: '/dashboard' },
   { label: 'Kho thiết bị', to: '/devices' },
   { label: 'Kho cá nhân', to: '/personal' },
   { label: 'Tin tức', to: '/news' },

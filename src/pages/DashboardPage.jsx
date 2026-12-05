@@ -1,9 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import LegacyPageShell from '../components/legacy/LegacyPageShell';
 import { api } from '../services/api';
 import { assetPath } from '../utils/assetPath';
+
+const highlightBlocks = [
+  {
+    title: 'Tin văn',
+    icon: 'fas fa-newspaper',
+    items: [
+      'SEB hoàn tất tối ưu giao diện mobile, cải thiện trải nghiệm mượn/trả trên điện thoại.',
+      'Thêm bộ lọc theo trạng thái thiết bị và quét mã QR để tra cứu, mượn nhanh trong giờ lên lớp.',
+      'Hoàn thiện trang Về dự án và Về chúng tôi với luồng điều hướng trực tiếp.',
+    ],
+  },
+  {
+    title: 'Chứng nhận nổi bật',
+    icon: 'fas fa-award',
+    items: [
+      'Top giải pháp ứng dụng CNTT trong quản lý thiết bị nội bộ năm 2026.',
+      'Được đánh giá cao về tính thực tiễn và chi phí triển khai thấp.',
+      'Đề xuất nhân rộng mô hình sang các phòng bộ môn và các trường lân cận.',
+    ],
+  },
+];
 
 const statCards = [
   { label: 'Tổng thiết bị', key: 'total_devices', icon: 'fas fa-boxes-stacked', color: '#0284c7', bg: '#e0f2fe', link: '/devices', desc: 'Quản lý trong kho' },
@@ -31,11 +52,13 @@ function statusBadgeStyle(statusText) {
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const user = useSelector((state) => state.app.user);
   const [summary, setSummary] = useState({});
   const [recentBorrows, setRecentBorrows] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
   const [devices, setDevices] = useState([]);
+  const [searchText, setSearchText] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -138,6 +161,24 @@ export default function DashboardPage() {
             <Link to="/borrow" style={{ padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.15)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.32)' }}>
               <i className="fas fa-history" style={{ marginRight: 6 }} />Lịch sử mượn
             </Link>
+          </div>
+        </div>
+
+        {/* 1.5 Thanh tìm kiếm nhanh thiết bị */}
+        <div className="search-container" style={{ margin: 0, padding: 0 }}>
+          <div className="search-pill" role="search" style={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
+            <i className="fas fa-search search-icon-left" />
+            <input
+              type="text"
+              placeholder="Tìm kiếm nhanh thiết bị theo tên hoặc mã thiết bị (nhấn Enter)..."
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  navigate(`/devices?q=${encodeURIComponent(searchText)}`);
+                }
+              }}
+            />
           </div>
         </div>
 
@@ -361,6 +402,25 @@ export default function DashboardPage() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+        {/* 5. Tin văn & Thành tựu (kéo từ Trang chủ cũ) */}
+        <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
+          <h3 style={{ margin: '0 0 14px', fontSize: 16, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <i className="fas fa-bullhorn" style={{ color: '#0284c7' }} />
+            Tin văn &amp; Thành tựu
+          </h3>
+          <div className="highlight-grid">
+            {highlightBlocks.map((block) => (
+              <article className="highlight-card" key={block.title}>
+                <h4><i className={block.icon} /> {block.title}</h4>
+                <ul className="highlight-list">
+                  {block.items.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
           </div>
         </div>
       </div>

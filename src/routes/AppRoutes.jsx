@@ -52,8 +52,8 @@ export default function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<HomePage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/dashboard" element={<Navigate to="/" replace />} />
         <Route path="/devices" element={<DevicesPage />} />
         <Route path="/borrow" element={<BorrowPage />} />
         <Route path="/personal" element={<PersonalPage />} />
