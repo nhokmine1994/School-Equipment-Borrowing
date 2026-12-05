@@ -23,20 +23,46 @@ if ($action === 'fetch_url') {
         exit;
     }
 
-    $ctx = stream_context_create([
-        'http' => [
-            'method' => 'GET',
-            'timeout' => 12,
-            'follow_location' => 1,
-            'header' => "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\r\nAccept-Language: vi-VN,vi;q=0.9,en;q=0.8\r\n",
-        ],
-        'ssl' => [
-            'verify_peer' => false,
-            'verify_peer_name' => false,
-        ],
-    ]);
-    $html = @file_get_contents($url, false, $ctx);
-    if ($html === false || trim($html) === '') {
+    $html = false;
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_ENCODING => '', // Tự động giải nén gzip / deflate / br
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => false,
+            CURLOPT_HTTPHEADER => [
+                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'Accept-Language: vi-VN,vi;q=0.9,en;q=0.8',
+            ],
+        ]);
+        $html = curl_exec($ch);
+        curl_close($ch);
+    } else {
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 12,
+                'follow_location' => 1,
+                'header' => "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\r\nAccept-Language: vi-VN,vi;q=0.9,en;q=0.8\r\nAccept-Encoding: identity\r\n",
+            ],
+            'ssl' => [
+                'verify_peer' => false,
+                'verify_peer_name' => false,
+            ],
+        ]);
+        $html = @file_get_contents($url, false, $ctx);
+    }
+    if (is_string($html) && substr($html, 0, 2) === "\x1f\x8b" && function_exists('gzdecode')) {
+        $decoded = @gzdecode($html);
+        if ($decoded !== false) {
+            $html = $decoded;
+        }
+    }
+    if ($html === false || trim((string) $html) === '') {
         echo json_encode(['ok' => false, 'error' => 'Không thể tải nội dung từ URL này.']);
         exit;
     }
