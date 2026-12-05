@@ -311,7 +311,7 @@ export default function DevicesPage() {
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f4c81' }}>
                     Thông tin đăng ký mượn
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
                     <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#334155', minWidth: 0 }}>
                       <span>Số lượng mượn *</span>
                       <input
