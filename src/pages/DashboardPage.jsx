@@ -1,23 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import LegacyPageShell from '../components/legacy/LegacyPageShell';
 import { api } from '../services/api';
+import { assetPath } from '../utils/assetPath';
 
 const statCards = [
-  { label: 'Tổng thiết bị', key: 'total_devices', icon: 'fas fa-boxes-stacked', color: '#0284c7', link: '/devices', desc: 'Thiết bị quản lý trong kho' },
-  { label: 'Sẵn sàng sử dụng', key: 'ready_devices', icon: 'fas fa-circle-check', color: '#10b981', link: '/devices', desc: 'Có thể mượn ngay' },
-  { label: 'Đang cho mượn', key: 'borrowed_devices', icon: 'fas fa-hand-holding', color: '#f59e0b', link: '/borrow', desc: 'Thiết bị đang sử dụng' },
-  { label: 'Yêu cầu chờ duyệt', key: 'pending_requests', icon: 'fas fa-hourglass-half', color: '#8b5cf6', link: '/borrow', desc: 'Phiếu mượn cần xử lý' },
-  { label: 'Đang bảo trì', key: 'maintenance_devices', icon: 'fas fa-tools', color: '#ef4444', link: '/devices', desc: 'Thiết bị đang sửa chữa' },
-  { label: 'Tổng người dùng', key: 'total_users', icon: 'fas fa-users', color: '#06b6d4', desc: 'Tài khoản trong hệ thống' },
+  { label: 'Tổng thiết bị', key: 'total_devices', icon: 'fas fa-boxes-stacked', color: '#0284c7', bg: '#e0f2fe', link: '/devices', desc: 'Quản lý trong kho' },
+  { label: 'Sẵn sàng', key: 'ready_devices', icon: 'fas fa-circle-check', color: '#059669', bg: '#d1fae5', link: '/devices', desc: 'Có thể mượn ngay' },
+  { label: 'Đang cho mượn', key: 'borrowed_devices', icon: 'fas fa-hand-holding', color: '#d97706', bg: '#fef3c7', link: '/borrow', desc: 'Đang được sử dụng' },
+  { label: 'Chờ phê duyệt', key: 'pending_requests', icon: 'fas fa-hourglass-half', color: '#7c3aed', bg: '#ede9fe', link: '/borrow', desc: 'Phiếu cần xử lý' },
+  { label: 'Đang bảo trì', key: 'maintenance_devices', icon: 'fas fa-tools', color: '#dc2626', bg: '#fee2e2', link: '/devices', desc: 'Đang sửa chữa' },
+  { label: 'Người dùng', key: 'total_users', icon: 'fas fa-users', color: '#0891b2', bg: '#cffafe', desc: 'Tài khoản hệ thống' },
 ];
+
+function getGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Chào buổi sáng';
+  if (h < 18) return 'Chào buổi chiều';
+  return 'Chào buổi tối';
+}
+
+function statusBadgeStyle(statusText) {
+  const s = String(statusText || '').toLowerCase();
+  if (s.includes('duyệt') && !s.includes('chờ')) return { bg: '#dcfce7', color: '#166534' };
+  if (s.includes('chờ')) return { bg: '#fef3c7', color: '#92400e' };
+  if (s.includes('trả')) return { bg: '#e0f2fe', color: '#075985' };
+  if (s.includes('từ chối')) return { bg: '#fee2e2', color: '#991b1b' };
+  return { bg: '#f1f5f9', color: '#475569' };
+}
 
 export default function DashboardPage() {
   const user = useSelector((state) => state.app.user);
   const [summary, setSummary] = useState({});
   const [recentBorrows, setRecentBorrows] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
+  const [devices, setDevices] = useState([]);
 
   useEffect(() => {
     let active = true;
@@ -25,7 +43,8 @@ export default function DashboardPage() {
       api.getDashboardSummary(),
       api.getRecentBorrows(),
       api.getMaintenanceList(),
-    ]).then(([sumRes, recRes, maintRes]) => {
+      api.getDevices(),
+    ]).then(([sumRes, recRes, maintRes, devRes]) => {
       if (!active) return;
       if (sumRes?.success) {
         const d = sumRes.data || {};
@@ -37,6 +56,7 @@ export default function DashboardPage() {
       }
       if (recRes?.success) setRecentBorrows(Array.isArray(recRes.data) ? recRes.data.slice(0, 6) : []);
       if (maintRes?.success) setMaintenance(Array.isArray(maintRes.data) ? maintRes.data.slice(0, 5) : []);
+      if (devRes?.success) setDevices(Array.isArray(devRes.data) ? devRes.data : []);
     });
     return () => { active = false; };
   }, []);
@@ -50,143 +70,298 @@ export default function DashboardPage() {
   const maintPct = denom > 0 ? Math.round((maint / denom) * 100) : 0;
   const readyPct = denom > 0 ? Math.max(0, 100 - borrowedPct - maintPct) : 0;
 
+  // SVG Donut chart geometry
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+  const readyDash = (readyPct / 100) * circumference;
+  const borrowedDash = (borrowedPct / 100) * circumference;
+  const maintDash = (maintPct / 100) * circumference;
+
+  // Top 5 categories from live devices list
+  const topCategories = useMemo(() => {
+    const counts = new Map();
+    devices.forEach((d) => {
+      const cat = d.category || 'Khác';
+      const qty = Math.max(1, Number(d.quantity ?? 1));
+      counts.set(cat, (counts.get(cat) || 0) + qty);
+    });
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5);
+  }, [devices]);
+  const maxCatVal = topCategories[0]?.[1] || 1;
+
+  const todayStr = new Date().toLocaleDateString('vi-VN', {
+    weekday: 'long',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
   return (
-    <LegacyPageShell title="Tổng quan hệ thống (Dashboard)" icon="fas fa-chart-line">
-      {/* Banner chào mừng + lối tắt thao tác nhanh */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #0c4a6e 0%, #0284c7 65%, #38bdf8 100%)',
-          color: '#ffffff',
-          borderRadius: 14,
-          padding: '20px 24px',
-          marginBottom: 20,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 14,
-          boxShadow: '0 10px 26px rgba(2, 132, 199, 0.22)',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 12.5, opacity: 0.88, fontWeight: 600 }}>XIN CHÀO, {String(user?.name || user?.username || 'NGƯỜI DÙNG').toUpperCase()}</div>
-          <h2 style={{ margin: '4px 0 4px', fontSize: 21 }}>Bảng điều khiển quản lý thiết bị SEB</h2>
-          <p style={{ margin: 0, fontSize: 13.5, opacity: 0.9 }}>Theo dõi nhanh tình trạng kho, phiếu mượn gần đây và thông báo bảo trì.</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <Link to="/devices" style={{ padding: '9px 16px', borderRadius: 9, background: '#ffffff', color: '#0369a1', fontWeight: 700, textDecoration: 'none', fontSize: 13.5 }}>
-            <i className="fas fa-plus-circle" style={{ marginRight: 6 }} />Mượn thiết bị
-          </Link>
-          <Link to="/personal" style={{ padding: '9px 16px', borderRadius: 9, background: 'rgba(255,255,255,0.18)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.35)' }}>
-            <i className="fas fa-user-check" style={{ marginRight: 6 }} />Kho cá nhân
-          </Link>
-          <Link to="/borrow" style={{ padding: '9px 16px', borderRadius: 9, background: 'rgba(255,255,255,0.18)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.35)' }}>
-            <i className="fas fa-history" style={{ marginRight: 6 }} />Lịch sử mượn
-          </Link>
-        </div>
-      </div>
-
-      {/* 6 thẻ KPI */}
-      <div className="page-grid" style={{ marginBottom: 22 }}>
-        {statCards.map((card) => {
-          const val = summary[card.key];
-          const content = (
-            <article className="page-card" key={card.key} style={{ height: '100%', boxSizing: 'border-box', borderTop: `3px solid ${card.color}` }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <h3 style={{ margin: 0, fontSize: 15 }}>
-                  <i className={card.icon} style={{ color: card.color, marginRight: 8 }} />
-                  {card.label}
-                </h3>
-                {card.link ? <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: 11, color: '#94a3b8' }} /> : null}
-              </div>
-              <strong style={{ fontSize: 32, color: card.color, display: 'block', margin: '4px 0 6px' }}>
-                {val != null ? Number(val).toLocaleString('vi-VN') : '...'}
-              </strong>
-              <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>{card.desc}</p>
-            </article>
-          );
-          return card.link ? (
-            <Link to={card.link} key={card.key} style={{ textDecoration: 'none', color: 'inherit' }}>
-              {content}
+    <LegacyPageShell noHeading>
+      <div style={{ padding: '18px 20px 28px', display: 'grid', gap: 20 }}>
+        {/* 1. Hero Welcome Banner */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #0f172a 0%, #0369a1 58%, #0ea5e9 100%)',
+            color: '#ffffff',
+            borderRadius: 16,
+            padding: '24px 26px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 16,
+            boxShadow: '0 14px 32px rgba(2, 132, 199, 0.24)',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12.5, opacity: 0.85, fontWeight: 600, letterSpacing: 0.5, textTransform: 'capitalize' }}>
+              <i className="far fa-calendar-check" style={{ marginRight: 6 }} />
+              {todayStr}
+            </div>
+            <h2 style={{ margin: '6px 0 4px', fontSize: 23, fontWeight: 800 }}>
+              {getGreeting()}, {user?.name || user?.username || 'Bạn'}!
+            </h2>
+            <p style={{ margin: 0, fontSize: 13.5, color: '#e0f2fe' }}>
+              Tổng quan thời gian thực về kho thiết bị, tỷ lệ sử dụng và các hoạt động mượn/trả tại THCS Bình Sơn.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <Link to="/devices" style={{ padding: '10px 18px', borderRadius: 10, background: '#ffffff', color: '#0369a1', fontWeight: 700, textDecoration: 'none', fontSize: 13.5, boxShadow: '0 6px 14px rgba(15,23,42,0.16)' }}>
+              <i className="fas fa-plus-circle" style={{ marginRight: 6 }} />Mượn thiết bị
             </Link>
-          ) : (
-            <div key={card.key}>{content}</div>
-          );
-        })}
-      </div>
-
-      {/* Thanh tỷ lệ trạng thái */}
-      <div className="page-card" style={{ padding: 20, marginBottom: 22 }}>
-        <h3 style={{ margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <i className="fas fa-chart-pie" style={{ color: '#0284c7' }} />
-          Tỷ lệ phân bổ trạng thái thiết bị
-        </h3>
-        <div style={{ display: 'flex', height: 14, borderRadius: 999, overflow: 'hidden', backgroundColor: '#e2e8f0', marginBottom: 14 }}>
-          <div style={{ width: `${readyPct}%`, backgroundColor: '#10b981' }} title={`Sẵn sàng: ${readyPct}%`} />
-          <div style={{ width: `${borrowedPct}%`, backgroundColor: '#f59e0b' }} title={`Đang mượn: ${borrowedPct}%`} />
-          <div style={{ width: `${maintPct}%`, backgroundColor: '#ef4444' }} title={`Bảo trì: ${maintPct}%`} />
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, fontSize: 13.5 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: '#10b981', display: 'inline-block' }} />
-            Sẵn sàng: <strong>{ready.toLocaleString('vi-VN')} ({readyPct}%)</strong>
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: '#f59e0b', display: 'inline-block' }} />
-            Đang mượn: <strong>{borrowed.toLocaleString('vi-VN')} ({borrowedPct}%)</strong>
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: '#ef4444', display: 'inline-block' }} />
-            Bảo trì: <strong>{maint.toLocaleString('vi-VN')} ({maintPct}%)</strong>
-          </span>
-        </div>
-      </div>
-
-      {/* 2 cột: Hoạt động mượn gần đây + Thông báo bảo trì */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
-        <div className="page-card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}><i className="far fa-clock" style={{ color: '#0284c7', marginRight: 8 }} />Hoạt động mượn gần đây</h3>
-            <Link to="/borrow" style={{ fontSize: 12.5, color: '#0284c7', fontWeight: 600, textDecoration: 'none' }}>Xem tất cả →</Link>
+            <Link to="/personal" style={{ padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.15)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.32)' }}>
+              <i className="fas fa-user-check" style={{ marginRight: 6 }} />Kho cá nhân
+            </Link>
+            <Link to="/borrow" style={{ padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.15)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.32)' }}>
+              <i className="fas fa-history" style={{ marginRight: 6 }} />Lịch sử mượn
+            </Link>
           </div>
-          {recentBorrows.length === 0 ? (
-            <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Chưa có hoạt động mượn gần đây.</p>
-          ) : (
-            <div style={{ display: 'grid', gap: 10 }}>
-              {recentBorrows.map((item, idx) => (
-                <div key={`${item.id}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13.5, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>
-                    <div style={{ fontSize: 12, color: '#64748b' }}>Mã: {item.id} {item.timeAgo ? `· ${item.timeAgo}` : ''}</div>
+        </div>
+
+        {/* 2. 6 KPI Stat Cards with Soft-Tinted Icon Badges */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 14 }}>
+          {statCards.map((card) => {
+            const val = summary[card.key];
+            const inner = (
+              <article
+                className="page-card"
+                style={{
+                  height: '100%',
+                  boxSizing: 'border-box',
+                  padding: '16px 18px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 14,
+                  borderRadius: 14,
+                }}
+              >
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 12,
+                    background: card.bg,
+                    color: card.color,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 20,
+                    flexShrink: 0,
+                  }}
+                >
+                  <i className={card.icon} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: '#64748b' }}>{card.label}</div>
+                  <div style={{ fontSize: 26, fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                    {val != null ? Number(val).toLocaleString('vi-VN') : '...'}
                   </div>
-                  {item.borrowStatus ? (
-                    <span style={{ fontSize: 11.5, fontWeight: 600, padding: '3px 9px', borderRadius: 999, background: '#e0f2fe', color: '#0369a1', whiteSpace: 'nowrap' }}>
-                      {item.borrowStatus}
-                    </span>
-                  ) : null}
+                  <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{card.desc}</div>
                 </div>
-              ))}
-            </div>
-          )}
+              </article>
+            );
+            return card.link ? (
+              <Link to={card.link} key={card.key} style={{ textDecoration: 'none', color: 'inherit' }}>
+                {inner}
+              </Link>
+            ) : (
+              <div key={card.key}>{inner}</div>
+            );
+          })}
         </div>
 
-        <div className="page-card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}><i className="fas fa-tools" style={{ color: '#d97706', marginRight: 8 }} />Thông báo bảo trì &amp; cập nhật</h3>
-            <Link to="/news" style={{ fontSize: 12.5, color: '#0284c7', fontWeight: 600, textDecoration: 'none' }}>Tin tức →</Link>
-          </div>
-          {maintenance.length === 0 ? (
-            <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Hiện không có thông báo bảo trì nào.</p>
-          ) : (
-            <div style={{ display: 'grid', gap: 10 }}>
-              {maintenance.map((m) => (
-                <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a' }}>
-                  <div style={{ fontWeight: 600, fontSize: 13.5, color: '#92400e' }}>{m.title}</div>
-                  {m.date ? <div style={{ fontSize: 12, color: '#b45309', marginTop: 2 }}>{m.date}</div> : null}
+        {/* 3. Visual Charts Row: SVG Donut + Top Categories Bar Chart */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
+          {/* Donut Chart */}
+          <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
+            <h3 style={{ margin: '0 0 16px', fontSize: 16, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <i className="fas fa-chart-pie" style={{ color: '#0284c7' }} />
+              Phân bổ trạng thái thiết bị
+            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', flexWrap: 'wrap', gap: 18 }}>
+              <div style={{ position: 'relative', width: 148, height: 148 }}>
+                <svg width="148" height="148" viewBox="0 0 148 148" style={{ transform: 'rotate(-90deg)' }}>
+                  <circle cx="74" cy="74" r={radius} fill="none" stroke="#e2e8f0" strokeWidth="18" />
+                  <circle
+                    cx="74"
+                    cy="74"
+                    r={radius}
+                    fill="none"
+                    stroke="#10b981"
+                    strokeWidth="18"
+                    strokeDasharray={`${readyDash} ${circumference}`}
+                    strokeDashoffset="0"
+                  />
+                  <circle
+                    cx="74"
+                    cy="74"
+                    r={radius}
+                    fill="none"
+                    stroke="#f59e0b"
+                    strokeWidth="18"
+                    strokeDasharray={`${borrowedDash} ${circumference}`}
+                    strokeDashoffset={-readyDash}
+                  />
+                  <circle
+                    cx="74"
+                    cy="74"
+                    r={radius}
+                    fill="none"
+                    stroke="#ef4444"
+                    strokeWidth="18"
+                    strokeDasharray={`${maintDash} ${circumference}`}
+                    strokeDashoffset={-(readyDash + borrowedDash)}
+                  />
+                </svg>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                  <strong style={{ fontSize: 22, color: '#0f172a' }}>{denom.toLocaleString('vi-VN')}</strong>
+                  <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>Tổng cộng</span>
                 </div>
-              ))}
+              </div>
+
+              <div style={{ display: 'grid', gap: 12, minWidth: 160 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#10b981' }} />
+                    Sẵn sàng
+                  </span>
+                  <strong>{ready.toLocaleString('vi-VN')} ({readyPct}%)</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#f59e0b' }} />
+                    Đang mượn
+                  </span>
+                  <strong>{borrowed.toLocaleString('vi-VN')} ({borrowedPct}%)</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444' }} />
+                    Bảo trì
+                  </span>
+                  <strong>{maint.toLocaleString('vi-VN')} ({maintPct}%)</strong>
+                </div>
+              </div>
             </div>
-          )}
+          </div>
+
+          {/* Top Categories Horizontal Bar Chart */}
+          <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
+            <h3 style={{ margin: '0 0 16px', fontSize: 16, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <i className="fas fa-chart-bar" style={{ color: '#7c3aed' }} />
+              Phân bổ theo danh mục thiết bị
+            </h3>
+            {topCategories.length === 0 ? (
+              <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Đang tải dữ liệu danh mục...</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 12 }}>
+                {topCategories.map(([catName, qty], idx) => {
+                  const pct = Math.max(6, Math.round((qty / maxCatVal) * 100));
+                  const barColors = ['#0284c7', '#10b981', '#8b5cf6', '#f59e0b', '#06b6d4'];
+                  return (
+                    <div key={catName} style={{ display: 'grid', gap: 5 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                        <span style={{ fontWeight: 600, color: '#334155' }}>{catName}</span>
+                        <span style={{ fontWeight: 700, color: '#0f172a' }}>{qty.toLocaleString('vi-VN')}</span>
+                      </div>
+                      <div style={{ height: 9, borderRadius: 999, background: '#f1f5f9', overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: barColors[idx % barColors.length], transition: 'width 0.4s ease' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 4. Bottom Row: Recent Borrows with Thumbnails + Maintenance Notices */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
+          <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>
+                <i className="far fa-clock" style={{ color: '#0284c7', marginRight: 8 }} />
+                Hoạt động mượn gần đây
+              </h3>
+              <Link to="/borrow" style={{ fontSize: 12.5, color: '#0284c7', fontWeight: 700, textDecoration: 'none' }}>Xem tất cả →</Link>
+            </div>
+            {recentBorrows.length === 0 ? (
+              <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Chưa có hoạt động mượn gần đây.</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {recentBorrows.map((item, idx) => {
+                  const badge = statusBadgeStyle(item.borrowStatus);
+                  return (
+                    <div key={`${item.id}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        {item.image ? (
+                          <img src={assetPath(item.image)} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', border: '1px solid #e2e8f0', flexShrink: 0 }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                        ) : (
+                          <div style={{ width: 40, height: 40, borderRadius: 8, background: '#e0f2fe', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                            <i className="fas fa-box" />
+                          </div>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13.5, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>
+                          <div style={{ fontSize: 12, color: '#64748b' }}>Mã: {item.id} {item.timeAgo ? `· ${item.timeAgo}` : ''}</div>
+                        </div>
+                      </div>
+                      {item.borrowStatus ? (
+                        <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: badge.bg, color: badge.color, whiteSpace: 'nowrap' }}>
+                          {item.borrowStatus}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>
+                <i className="fas fa-tools" style={{ color: '#d97706', marginRight: 8 }} />
+                Thông báo bảo trì &amp; cập nhật
+              </h3>
+              <Link to="/news" style={{ fontSize: 12.5, color: '#0284c7', fontWeight: 700, textDecoration: 'none' }}>Tin tức →</Link>
+            </div>
+            {maintenance.length === 0 ? (
+              <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Hiện không có thông báo bảo trì nào.</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {maintenance.map((m) => (
+                  <div key={m.id} style={{ padding: '12px 14px', borderRadius: 10, background: '#fffbeb', borderLeft: '4px solid #f59e0b', borderTop: '1px solid #fde68a', borderRight: '1px solid #fde68a', borderBottom: '1px solid #fde68a' }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, color: '#92400e' }}>{m.title}</div>
+                    {m.date ? <div style={{ fontSize: 12, color: '#b45309', marginTop: 3 }}><i className="far fa-calendar" style={{ marginRight: 5 }} />{m.date}</div> : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </LegacyPageShell>
