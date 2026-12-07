@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import LegacyPageShell from '../components/legacy/LegacyPageShell';
+import QrScannerModal from '../components/QrScannerModal';
 import { api } from '../services/api';
 import { assetPath } from '../utils/assetPath';
 
@@ -59,6 +60,22 @@ export default function DashboardPage() {
   const [maintenance, setMaintenance] = useState([]);
   const [devices, setDevices] = useState([]);
   const [searchText, setSearchText] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
+
+  const handleHomeQrDetected = (rawValue) => {
+    const text = String(rawValue || '').trim();
+    if (!text) return;
+    let code = text;
+    try {
+      const u = new URL(text);
+      const qParam = u.searchParams.get('q');
+      if (qParam) code = qParam;
+    } catch {
+      // raw string
+    }
+    setQrOpen(false);
+    navigate(`/devices?q=${encodeURIComponent(code)}&qr=1`);
+  };
 
   useEffect(() => {
     let active = true;
@@ -179,8 +196,24 @@ export default function DashboardPage() {
                 }
               }}
             />
+            <button
+              type="button"
+              className="search-icon-right"
+              style={{ background: 'none', border: 0, cursor: 'pointer', color: '#0284c7', fontSize: 18, padding: '0 6px' }}
+              title="Quét mã QR thiết bị"
+              aria-label="Quét mã QR thiết bị"
+              onClick={() => setQrOpen(true)}
+            >
+              <i className="fas fa-qrcode" />
+            </button>
           </div>
         </div>
+
+        <QrScannerModal
+          open={qrOpen}
+          onClose={() => setQrOpen(false)}
+          onDetected={handleHomeQrDetected}
+        />
 
         {/* 2. 6 KPI Stat Cards with Soft-Tinted Icon Badges */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 14 }}>
