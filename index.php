@@ -56,6 +56,20 @@ if (preg_match('#/(Images|CSS|Javascript|Audio|video|data)/(.+)$#i', $requestPat
   }
 }
 
+if (preg_match('#/(manifest\.webmanifest|sw\.js)$#i', $requestPath, $pwaMatch)) {
+  $pwaFile = basename($pwaMatch[1]);
+  $pwaPath = __DIR__ . '/dist/' . $pwaFile;
+  if (!is_file($pwaPath)) {
+    $pwaPath = __DIR__ . '/public/' . $pwaFile;
+  }
+  if (is_file($pwaPath)) {
+    header('Content-Type: ' . (strtolower($pwaFile) === 'sw.js' ? 'application/javascript; charset=UTF-8' : 'application/manifest+json; charset=UTF-8'));
+    header('Cache-Control: no-cache');
+    readfile($pwaPath);
+    exit;
+  }
+}
+
 if (preg_match('#/assets/([^/]+\.(?:js|css|map|woff2?|ttf|eot|svg|png|jpg|jpeg|gif|webp))$#i', $requestPath, $assetMatch)) {
   $assetPath = __DIR__ . '/dist/assets/' . basename($assetMatch[1]);
   if (is_file($assetPath)) {

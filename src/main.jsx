@@ -19,3 +19,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </Provider>
   </React.StrictMode>,
 );
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    const swUrl = window.location.pathname.startsWith('/SEB') ? '/SEB/sw.js' : '/sw.js';
+    navigator.serviceWorker.register(swUrl).catch(() => {});
+  });
+}

@@ -12,12 +12,28 @@ export default function FloatingFeedbackWidget() {
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState({ tone: '', text: '' });
   const [showTop, setShowTop] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 240);
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
   }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    setInstallPrompt(null);
+  };
 
   useEffect(() => {
     if (mode === 'damage' && devices.length === 0) {
@@ -88,6 +104,31 @@ export default function FloatingFeedbackWidget() {
           alignItems: 'flex-end',
         }}
       >
+        {installPrompt ? (
+          <button
+            type="button"
+            onClick={handleInstallApp}
+            title="Cài đặt App SEB lên màn hình chính"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '9px 14px',
+              borderRadius: 999,
+              border: 0,
+              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: 'pointer',
+              boxShadow: '0 8px 20px rgba(2, 132, 199, 0.35)',
+            }}
+          >
+            <i className="fas fa-download" />
+            <span>Cài App</span>
+          </button>
+        ) : null}
+
         {showTop ? (
           <button
             type="button"

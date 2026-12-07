@@ -1,0 +1,26 @@
+{
+  "name": "SEB - Quản lý Thiết bị Dạy học THCS Bình Sơn",
+  "short_name": "SEB Thiết bị",
+  "description": "Hệ thống mượn trả và quản lý thiết bị dạy học Trường THCS Bình Sơn",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f0f6fc",
+  "theme_color": "#0284c7",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/Images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/Images/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
