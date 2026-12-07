@@ -17,7 +17,9 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const fromPath = location.state?.from?.pathname || '/';
+  const fromPath = location.state?.from
+    ? `${location.state.from.pathname || '/'}${location.state.from.search || ''}`
+    : '/';
 
   const handleSubmit = async (event) => {
     event.preventDefault();

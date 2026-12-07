@@ -1459,9 +1459,18 @@ function openDeviceQrModal(code, name) {
   var baseUrl = window.location.origin + (window.location.pathname.indexOf('/SEB/') === 0 ? '/SEB' : '');
   var targetUrl = baseUrl + '/devices?q=' + encodeURIComponent(code) + '&qr=1';
   var qrApi = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=' + encodeURIComponent(targetUrl);
+  var qrFallback = 'https://quickchart.io/qr?size=240&margin=2&text=' + encodeURIComponent(targetUrl);
+  var imgEl = document.getElementById('qrModalImg');
+  imgEl.onerror = function () {
+    if (this.dataset.fb !== '1') {
+      this.dataset.fb = '1';
+      this.src = qrFallback;
+    }
+  };
+  imgEl.dataset.fb = '0';
   document.getElementById('qrModalTitle').textContent = name || 'Thiết bị';
   document.getElementById('qrModalCode').textContent = 'Mã: ' + code;
-  document.getElementById('qrModalImg').src = qrApi;
+  imgEl.src = qrApi;
   document.getElementById('deviceQrModal').style.display = 'flex';
 }
 function printDeviceQrLabel() {

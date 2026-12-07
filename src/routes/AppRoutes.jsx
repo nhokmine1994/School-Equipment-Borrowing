@@ -38,7 +38,7 @@ export default function AppRoutes() {
         path="/login"
         element={
           authStatus === 'authenticated' && user?.username ? (
-            <Navigate to={location.state?.from?.pathname || '/'} replace />
+            <Navigate to={(location.state?.from?.pathname || '/') + (location.state?.from?.search || '')} replace />
           ) : (
             <LoginPage />
           )

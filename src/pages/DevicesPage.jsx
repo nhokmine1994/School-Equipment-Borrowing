@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import LegacyPageShell, { PageNotice } from '../components/legacy/LegacyPageShell';
 import { api } from '../services/api';
 import { assetPath } from '../utils/assetPath';
@@ -27,6 +27,90 @@ export default function DevicesPage() {
   const [borrowStart, setBorrowStart] = useState('');
   const [borrowReturn, setBorrowReturn] = useState('');
   const [popupMsg, setPopupMsg] = useState(null);
+  const [qrScanOpen, setQrScanOpen] = useState(false);
+  const [qrScanError, setQrScanError] = useState('');
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const scanTimerRef = useRef(null);
+
+  const stopQrCamera = () => {
+    if (scanTimerRef.current) {
+      clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  };
+
+  const handleDecodedQr = (rawValue) => {
+    const text = String(rawValue || '').trim();
+    if (!text) return;
+    let code = text;
+    try {
+      const u = new URL(text);
+      const qParam = u.searchParams.get('q');
+      if (qParam) code = qParam;
+    } catch {
+      // raw code string
+    }
+    setQuery(code);
+    stopQrCamera();
+    setQrScanOpen(false);
+    const matched = devices.find((d) => String(d.id).toLowerCase() === code.toLowerCase());
+    if (matched) {
+      openDeviceModal(matched);
+    }
+  };
+
+  useEffect(() => {
+    if (!qrScanOpen) {
+      stopQrCamera();
+      return;
+    }
+    let cancelled = false;
+    setQrScanError('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setQrScanError('Trình duyệt không hỗ trợ mở camera trực tiếp. Bạn có thể dùng camera điện thoại quét nhãn QR hoặc nhập mã thiết bị vào ô tìm kiếm.');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+        if ('BarcodeDetector' in window) {
+          const detector = new window.BarcodeDetector({ formats: ['qr_code', 'code_128', 'ean_13'] });
+          scanTimerRef.current = setInterval(async () => {
+            if (!videoRef.current || videoRef.current.readyState < 2) return;
+            try {
+              const codes = await detector.detect(videoRef.current);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                handleDecodedQr(codes[0].rawValue);
+              }
+            } catch {
+              // ignore frame errors
+            }
+          }, 350);
+        } else {
+          setQrScanError('Trình duyệt chưa hỗ trợ giải mã QR trực tiếp trong web (hỗ trợ tốt trên Chrome/Edge/Android). Bạn hãy dùng Camera mặc định của điện thoại quét trực tiếp nhãn QR!');
+        }
+      })
+      .catch(() => {
+        setQrScanError('Không thể truy cập camera. Vui lòng cấp quyền camera hoặc dùng camera điện thoại quét nhãn QR.');
+      });
+    return () => {
+      cancelled = true;
+      stopQrCamera();
+    };
+  }, [qrScanOpen]);
 
   const toLocalDateInput = (date) => {
     const pad = (n) => String(n).padStart(2, '0');
@@ -185,15 +269,24 @@ export default function DevicesPage() {
               </button>
             </div>
           ) : null}
-          <div className="search-bar kho-search-wrap">
+          <div className="search-bar kho-search-wrap" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <input
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Nhập tên thiết bị để tìm kiếm..."
+              placeholder="Nhập tên hoặc mã thiết bị để tìm kiếm..."
               className="kho-search-input"
               aria-label="Tìm kiếm thiết bị"
+              style={{ flex: '1 1 220px' }}
             />
+            <button
+              type="button"
+              className="btn-borrow"
+              onClick={() => setQrScanOpen(true)}
+              style={{ padding: '10px 16px', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <i className="fas fa-qrcode" /> Quét mã QR
+            </button>
           </div>
           {message ? <PageNotice tone="success">{message}</PageNotice> : null}
           {error ? <PageNotice tone="error">{error}</PageNotice> : null}
@@ -365,6 +458,39 @@ export default function DevicesPage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {qrScanOpen ? (
+        <div
+          className="maint-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setQrScanOpen(false)}
+        >
+          <div className="maint-modal-dialog" style={{ maxWidth: 460, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <div className="maint-modal-head" style={{ marginBottom: 12 }}>
+              <span className="maint-modal-badge"><i className="fas fa-qrcode" /></span>
+              <div className="maint-modal-titles">
+                <p className="maint-modal-kicker">Camera quét mã thiết bị</p>
+                <h2 className="maint-modal-title">Quét mã QR / Mã vạch</h2>
+              </div>
+              <button type="button" className="maint-modal-close" aria-label="Đóng" onClick={() => setQrScanOpen(false)}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            {qrScanError ? (
+              <div style={{ padding: 12, borderRadius: 8, background: '#fef3c7', color: '#92400e', fontSize: 13, marginBottom: 12 }}>
+                {qrScanError}
+              </div>
+            ) : null}
+            <div style={{ borderRadius: 12, overflow: 'hidden', background: '#0f172a', aspectRatio: '4 / 3', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+            <p style={{ margin: '10px 0 0', fontSize: 12.5, color: '#64748b', textAlign: 'center' }}>
+              Đưa mã QR dán trên thiết bị vào giữa khung hình để mở ngay phiếu mượn.
+            </p>
           </div>
         </div>
       ) : null}
