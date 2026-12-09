@@ -1,5 +1,10 @@
 RewriteEngine On
 
+# 0. Chặn truy cập trực tiếp qua HTTP vào thư mục/file nhạy cảm & nội bộ
+RewriteRule ^\. - [F,L]
+RewriteRule ^(backups|logs|sql|tools|docs|src|vendor|components|node_modules|text)(/|$) - [F,L]
+RewriteRule ^(connect\.php|package\.json|package-lock\.json|vite\.config\.js)$ - [F,L]
+
 # 1. File/directory thực sự tồn tại → serve trực tiếp
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
@@ -12,17 +17,12 @@ RewriteRule ^assets/(.*)$ dist/assets/$1 [END,QSA]
 RewriteCond %{REQUEST_URI} ^/api/ [OR]
 RewriteCond %{REQUEST_URI} ^/dist/ [OR]
 RewriteCond %{REQUEST_URI} ^/Page/ [OR]
-RewriteCond %{REQUEST_URI} ^/components/ [OR]
 RewriteCond %{REQUEST_URI} ^/CSS/ [OR]
 RewriteCond %{REQUEST_URI} ^/Javascript/ [OR]
 RewriteCond %{REQUEST_URI} ^/Images/ [OR]
 RewriteCond %{REQUEST_URI} ^/Audio/ [OR]
 RewriteCond %{REQUEST_URI} ^/video/ [OR]
-RewriteCond %{REQUEST_URI} ^/data/ [OR]
-RewriteCond %{REQUEST_URI} ^/src/ [OR]
-RewriteCond %{REQUEST_URI} ^/vendor/ [OR]
-RewriteCond %{REQUEST_URI} ^/sql/ [OR]
-RewriteCond %{REQUEST_URI} ^/tools/
+RewriteCond %{REQUEST_URI} ^/data/
 RewriteRule ^ - [L]
 
 # 4. SPA catch-all

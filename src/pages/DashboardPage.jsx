@@ -349,7 +349,7 @@ export default function DashboardPage() {
               Phân bổ theo danh mục thiết bị
             </h3>
             {topCategories.length === 0 ? (
-              <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Đang tải dữ liệu danh mục...</p>
+              <p style={{ color: '#94a3b8', fontSize: 13.5 }}>Chưa có dữ liệu danh mục thiết bị.</p>
             ) : (
               <div style={{ display: 'grid', gap: 12 }}>
                 {topCategories.map(([catName, qty], idx) => {

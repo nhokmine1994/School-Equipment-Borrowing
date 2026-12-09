@@ -33,8 +33,9 @@ Trước khi commit/merge vào `main`, bắt buộc thực hiện đủ 3 bướ
    ```powershell
    C:\xampp\php\php.exe -l <file.php>
    ```
-3. **Không commit thông tin nhạy cảm / cấu hình riêng của server**:
-   - Kiểm tra `git status` để chắc chắn không đẩy nhầm file `connect.php` đã sửa thông số local nếu server đang dùng cấu hình DB riêng.
+3. **Không commit thông tin nhạy cảm / cấu hình riêng / file rác**:
+   - Kiểm tra `git status` để chắc chắn không đẩy nhầm file `connect.php` có thông số local, thư mục `backups/`, `logs/`, hoặc các script debug/test (`*probe*.php`, `reset_admin.php`, `debug_db.php`).
+   - Đảm bảo `connect.php` không bật cứng `SEB_DEBUG=true` / `display_errors=1` và `.htaccess` chặn truy cập trực tiếp vào `backups/`, `logs/`, `sql/`, `tools/`, `docs/`, `components/`, `src/`, `vendor/`, `.git/`.
 
 ## 4. Backup bản cũ & Merge lên `main`
 1. Đánh dấu (tag) bản hiện tại trên `main` trước khi gộp code mới:

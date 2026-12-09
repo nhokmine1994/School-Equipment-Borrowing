@@ -4,12 +4,7 @@ import QrScannerModal from '../components/QrScannerModal';
 import { api } from '../services/api';
 import { assetPath } from '../utils/assetPath';
 
-const fallback = [
-  { id: 'TB-001', name: 'Laptop Dell XPS 13', category: 'CNTT', subject: 'Tin học', quantity: 2, status: 'Sẵn sàng' },
-  { id: 'TB-002', name: 'Máy chiếu Epson', category: 'Trình chiếu', subject: 'Chung', quantity: 1, status: 'Đang cho mượn' },
-  { id: 'TB-003', name: 'Bảng điện tử', category: 'CNTT', subject: 'Chung', quantity: 0, status: 'Bảo trì' },
-  { id: 'TB-004', name: 'Webcam Logitech', category: 'CNTT', subject: 'Tin học', quantity: 4, status: 'Sẵn sàng' },
-];
+const fallback = [];
 
 function placeholder(label) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="190"><rect width="320" height="190" fill="#f1f5f9"/><text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" font-family="Arial" fill="#789">${label}</text></svg>`)}`;
@@ -72,7 +67,7 @@ export default function DevicesPage() {
   useEffect(() => {
     let active = true;
     api.getDevices().then((result) => {
-      if (active && result?.success && result.data?.length) {
+      if (active && result?.success && Array.isArray(result.data)) {
         setDevices(result.data.map((item) => ({
           ...item,
           id: item.code || item.id || 'TB',

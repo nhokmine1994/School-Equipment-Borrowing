@@ -7,20 +7,14 @@ import { api } from '../services/api';
 const appBase = window.location.pathname.startsWith('/SEB') ? '/SEB' : '';
 
 const fallbackSummary = [
-  { label: 'THIẾT BỊ HIỆN CÓ', value: 631, icon: 'fas fa-boxes-stacked', color: '#0d8abc', path: '/devices' },
-  { label: 'SẴN SÀNG', value: 566, icon: 'fas fa-circle-check', color: '#10b981', path: '/devices' },
-  { label: 'ĐANG MƯỢN', value: 65, icon: 'fas fa-hand-holding', color: '#f59e0b', path: '/borrow' },
-  { label: 'CHỜ DUYỆT', value: 8, icon: 'fas fa-hourglass-half', color: '#8b5cf6', path: '/borrow' },
+  { label: 'THIẾT BỊ HIỆN CÓ', value: 0, icon: 'fas fa-boxes-stacked', color: '#0d8abc', path: '/devices' },
+  { label: 'SẴN SÀNG', value: 0, icon: 'fas fa-circle-check', color: '#10b981', path: '/devices' },
+  { label: 'ĐANG MƯỢN', value: 0, icon: 'fas fa-hand-holding', color: '#f59e0b', path: '/borrow' },
+  { label: 'CHỜ DUYỆT', value: 0, icon: 'fas fa-hourglass-half', color: '#8b5cf6', path: '/borrow' },
   { label: 'BẢO TRÌ', value: 0, icon: 'fas fa-tools', color: '#ef4444' },
 ];
 
-const fallbackRecentBorrows = [
-  { id: 'AT-003', name: 'Micro không dây Shure', status: 'Đã duyệt', timeAgo: '12 tuần trước' },
-  { id: 'NW-001', name: 'Router TP-Link Archer C6', status: 'Chờ duyệt', timeAgo: '12 tuần trước' },
-  { id: 'AT-002', name: 'Loa Bluetooth JBL PartyBox', status: 'Đã duyệt', timeAgo: '14 tuần trước' },
-  { id: 'TB999', name: 'Laptop Asus', status: 'Đã duyệt', timeAgo: '14 tuần trước' },
-  { id: 'TN-001', name: 'Bộ thực hành Arduino Uno', status: 'Chờ duyệt', timeAgo: '13 tuần trước' },
-];
+const fallbackRecentBorrows = [];
 
 const partnerLogos = [
   'nhataitro-1.png',

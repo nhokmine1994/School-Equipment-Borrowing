@@ -36,10 +36,10 @@ if (!$integratedSecurity) {
 
 $conn = null;
 
-// Enable debug output for troubleshooting (temporary).
-putenv('SEB_DEBUG=true');
-ini_set('display_errors', '1');
-error_reporting(E_ALL);
+// Production-safe error handling: only display errors when SEB_DEBUG=true is explicitly set in environment.
+$isDebugMode = filter_var(seb_env_value('SEB_DEBUG', 'false'), FILTER_VALIDATE_BOOLEAN);
+ini_set('display_errors', $isDebugMode ? '1' : '0');
+error_reporting($isDebugMode ? E_ALL : (E_ALL & ~E_DEPRECATED & ~E_STRICT));
 $serverCandidates = [];
 $configuredServer = seb_env_value('SEB_DB_SERVER', '');
 if ($configuredServer !== '') {

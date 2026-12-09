@@ -20,34 +20,20 @@ async function requestJson(action, query = {}) {
 }
 
 const fallbackDashboardSummary = {
-  total_devices: 631,
-  ready_devices: 566,
-  borrowed_devices: 65,
-  pending_requests: 8,
+  total_devices: 0,
+  ready_devices: 0,
+  borrowed_devices: 0,
+  pending_requests: 0,
   maintenance_devices: 0,
-  total_users: 42,
+  total_users: 0,
   total_rooms: 0,
 };
 
-const fallbackDevices = [
-  { name: 'Laptop Dell XPS 13', statusLabel: 'Sẵn sàng' },
-  { name: 'Máy chiếu Epson', statusLabel: 'Đang cho mượn' },
-  { name: 'Bảng điện tử', statusLabel: 'Bảo trì' },
-  { name: 'Webcam Logitech', statusLabel: 'Sẵn sàng' },
-];
+const fallbackDevices = [];
 
-const fallbackBorrowHistory = [
-  { user: 'Nguyễn Văn A', item: 'Laptop Dell XPS', status: 'Đã duyệt' },
-  { user: 'Trần Thị B', item: 'Máy chiếu', status: 'Chờ duyệt' },
-  { user: 'Lê Văn C', item: 'Webcam', status: 'Đang mượn' },
-];
+const fallbackBorrowHistory = [];
 
-const fallbackRooms = [
-  { name: 'Phòng A101', status: 'Trống' },
-  { name: 'Phòng A102', status: 'Đang sử dụng' },
-  { name: 'Phòng B205', status: 'Trống' },
-  { name: 'Phòng C301', status: 'Đặt trước' },
-];
+const fallbackRooms = [];
 
 export const api = {
   getDashboardSummary: async () => {
