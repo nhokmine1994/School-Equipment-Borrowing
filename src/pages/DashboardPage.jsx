@@ -140,7 +140,7 @@ export default function DashboardPage() {
 
   return (
     <LegacyPageShell noHeading>
-      <div style={{ padding: '18px 20px 28px', display: 'grid', gap: 20 }}>
+      <div className="dashboard-root" style={{ padding: '18px 20px 28px', display: 'grid', gap: 20, width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
         {/* 1. Hero Welcome Banner */}
         <div
           style={{
@@ -216,7 +216,7 @@ export default function DashboardPage() {
         />
 
         {/* 2. 6 KPI Stat Cards with Soft-Tinted Icon Badges */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 155px), 1fr))', gap: 14, minWidth: 0 }}>
           {statCards.map((card) => {
             const val = summary[card.key];
             const inner = (
@@ -268,7 +268,7 @@ export default function DashboardPage() {
         </div>
 
         {/* 3. Visual Charts Row: SVG Donut + Top Categories Bar Chart */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 18, minWidth: 0 }}>
           {/* Donut Chart */}
           <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
             <h3 style={{ margin: '0 0 16px', fontSize: 16, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -373,7 +373,7 @@ export default function DashboardPage() {
         </div>
 
         {/* 4. Bottom Row: Recent Borrows with Thumbnails + Maintenance Notices */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 18, minWidth: 0 }}>
           <div className="page-card" style={{ padding: 20, borderRadius: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>

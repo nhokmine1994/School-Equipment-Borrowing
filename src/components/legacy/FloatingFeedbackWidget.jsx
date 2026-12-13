@@ -92,16 +92,48 @@ export default function FloatingFeedbackWidget() {
 
   return (
     <>
+      {showTop ? (
+        <button
+          type="button"
+          className="seb-back-to-top"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          title="Về đầu trang"
+          aria-label="Về đầu trang"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: 16,
+            transform: 'translateX(-50%)',
+            zIndex: 950,
+            width: 40,
+            height: 40,
+            borderRadius: '50%',
+            border: '1px solid #cbd5e1',
+            background: 'rgba(255, 255, 255, 0.95)',
+            color: '#0f4c81',
+            fontSize: 15,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.16)',
+          }}
+        >
+          <i className="fas fa-arrow-up" />
+        </button>
+      ) : null}
+
       <div
+        className="seb-floating-actions"
         style={{
           position: 'fixed',
-          right: 18,
-          bottom: 20,
+          right: 14,
+          bottom: 18,
           zIndex: 950,
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
-          alignItems: 'flex-end',
+          alignItems: 'center',
         }}
       >
         {installPrompt ? (
@@ -109,48 +141,24 @@ export default function FloatingFeedbackWidget() {
             type="button"
             onClick={handleInstallApp}
             title="Cài đặt App SEB lên màn hình chính"
+            aria-label="Tải App SEB"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 7,
-              padding: '9px 14px',
-              borderRadius: 999,
+              width: 44,
+              height: 44,
+              padding: 0,
+              borderRadius: '50%',
               border: 0,
               background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
               color: '#ffffff',
-              fontWeight: 700,
-              fontSize: 13,
-              cursor: 'pointer',
-              boxShadow: '0 8px 20px rgba(2, 132, 199, 0.35)',
-            }}
-          >
-            <i className="fas fa-download" />
-            <span>Cài App</span>
-          </button>
-        ) : null}
-
-        {showTop ? (
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            title="Về đầu trang"
-            aria-label="Về đầu trang"
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: '50%',
-              border: '1px solid #cbd5e1',
-              background: 'rgba(255, 255, 255, 0.94)',
-              color: '#0f4c81',
-              fontSize: 15,
+              fontSize: 17,
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 6px 16px rgba(15, 23, 42, 0.14)',
+              boxShadow: '0 8px 20px rgba(2, 132, 199, 0.35)',
             }}
           >
-            <i className="fas fa-arrow-up" />
+            <i className="fas fa-download" />
           </button>
         ) : null}
 
@@ -158,46 +166,48 @@ export default function FloatingFeedbackWidget() {
           type="button"
           onClick={() => openModal('damage')}
           title="Báo hỏng thiết bị"
+          aria-label="Báo hỏng thiết bị"
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '10px 15px',
-            borderRadius: 999,
+            width: 44,
+            height: 44,
+            padding: 0,
+            borderRadius: '50%',
             border: 0,
             background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
             color: '#ffffff',
-            fontWeight: 700,
-            fontSize: 13.5,
+            fontSize: 17,
             cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             boxShadow: '0 8px 20px rgba(217, 119, 6, 0.35)',
           }}
         >
           <i className="fas fa-screwdriver-wrench" />
-          <span>Báo hỏng</span>
         </button>
 
         <button
           type="button"
           onClick={() => openModal('bug')}
           title="Gửi phản hồi / Báo lỗi hệ thống"
+          aria-label="Báo lỗi hệ thống"
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '10px 15px',
-            borderRadius: 999,
+            width: 44,
+            height: 44,
+            padding: 0,
+            borderRadius: '50%',
             border: 0,
             background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
             color: '#ffffff',
-            fontWeight: 700,
-            fontSize: 13.5,
+            fontSize: 17,
             cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             boxShadow: '0 8px 20px rgba(220, 38, 38, 0.35)',
           }}
         >
           <i className="fas fa-bug" />
-          <span>Báo lỗi</span>
         </button>
       </div>
 
