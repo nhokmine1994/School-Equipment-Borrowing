@@ -14,23 +14,19 @@ function admin_pad_device_sequence($value)
   return str_pad((string) (int) $value, 3, '0', STR_PAD_LEFT);
 }
 
-function admin_generate_device_code($conn, $categoryCode)
+function admin_build_device_code_state($conn)
 {
-  $categoryCode = trim((string) $categoryCode);
-  if ($categoryCode === '') {
-    return '';
-  }
-
-  $prefixCandidates = [];
-  $sequenceByPrefix = [];
-  $defaultMaxSequence = 0;
+  $categoryMap = seb_load_category_map($conn);
+  $prefixCandidatesByCat = [];
+  $sequenceByPrefixByCat = [];
+  $defaultMaxSeqByCat = [];
 
   $stmt = sqlsrv_query($conn, 'EXEC sp_XemKho');
   if ($stmt) {
     while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
-      $categoryInfo = seb_resolve_category_display($row, seb_load_category_map($conn));
+      $categoryInfo = seb_resolve_category_display($row, $categoryMap);
       $rowCategoryCode = trim((string) ($categoryInfo['code'] ?? ''));
-      if ($rowCategoryCode !== $categoryCode) {
+      if ($rowCategoryCode === '') {
         continue;
       }
 
@@ -43,31 +39,74 @@ function admin_generate_device_code($conn, $categoryCode)
         $prefix = $matches[1];
         $seq = (int) $matches[2];
         if ($prefix !== '') {
-          if (!isset($prefixCandidates[$prefix])) {
-            $prefixCandidates[$prefix] = 0;
-            $sequenceByPrefix[$prefix] = 0;
+          if (!isset($prefixCandidatesByCat[$rowCategoryCode][$prefix])) {
+            $prefixCandidatesByCat[$rowCategoryCode][$prefix] = 0;
+            $sequenceByPrefixByCat[$rowCategoryCode][$prefix] = 0;
           }
-          $prefixCandidates[$prefix]++;
-          if ($seq > $sequenceByPrefix[$prefix]) {
-            $sequenceByPrefix[$prefix] = $seq;
+          $prefixCandidatesByCat[$rowCategoryCode][$prefix]++;
+          if ($seq > $sequenceByPrefixByCat[$rowCategoryCode][$prefix]) {
+            $sequenceByPrefixByCat[$rowCategoryCode][$prefix] = $seq;
           }
-        } elseif ($seq > $defaultMaxSequence) {
-          $defaultMaxSequence = $seq;
+        } else {
+          if (!isset($defaultMaxSeqByCat[$rowCategoryCode]) || $seq > $defaultMaxSeqByCat[$rowCategoryCode]) {
+            $defaultMaxSeqByCat[$rowCategoryCode] = $seq;
+          }
         }
       }
     }
   }
 
-  arsort($prefixCandidates);
-  $bestPrefix = key($prefixCandidates);
-  if (!$bestPrefix) {
-    $bestPrefix = $categoryCode . '-';
-  } elseif (stripos($bestPrefix, 'TB-') === 0) {
-    $bestPrefix = substr($bestPrefix, 3);
+  $state = [];
+  $allCats = array_unique(array_merge(array_keys($prefixCandidatesByCat), array_keys($defaultMaxSeqByCat)));
+  foreach ($allCats as $catCode) {
+    $candidates = $prefixCandidatesByCat[$catCode] ?? [];
+    $seqByPrefix = $sequenceByPrefixByCat[$catCode] ?? [];
+    $defaultMax = $defaultMaxSeqByCat[$catCode] ?? 0;
+
+    arsort($candidates);
+    $bestPrefix = key($candidates);
+    if (!$bestPrefix) {
+      $bestPrefix = $catCode . '-';
+    } elseif (stripos($bestPrefix, 'TB-') === 0) {
+      $bestPrefix = substr($bestPrefix, 3);
+    }
+
+    $state[$catCode] = [
+      'prefix' => $bestPrefix,
+      'maxSequence' => $seqByPrefix[$bestPrefix] ?? $defaultMax,
+    ];
   }
 
-  $nextSequence = ($sequenceByPrefix[$bestPrefix] ?? $defaultMaxSequence) + 1;
-  return $bestPrefix . admin_pad_device_sequence($nextSequence);
+  return $state;
+}
+
+function admin_next_device_code_from_state(array &$codeState, $categoryCode)
+{
+  $categoryCode = trim((string) $categoryCode);
+  if ($categoryCode === '') {
+    return '';
+  }
+
+  if (!isset($codeState[$categoryCode])) {
+    $codeState[$categoryCode] = [
+      'prefix' => $categoryCode . '-',
+      'maxSequence' => 0,
+    ];
+  }
+
+  $codeState[$categoryCode]['maxSequence']++;
+  return $codeState[$categoryCode]['prefix'] . admin_pad_device_sequence($codeState[$categoryCode]['maxSequence']);
+}
+
+function admin_generate_device_code($conn, $categoryCode)
+{
+  $categoryCode = trim((string) $categoryCode);
+  if ($categoryCode === '') {
+    return '';
+  }
+
+  $codeState = admin_build_device_code_state($conn);
+  return admin_next_device_code_from_state($codeState, $categoryCode);
 }
 
 function admin_resolve_device_pk(array $row)
@@ -108,6 +147,72 @@ if (isset($_GET['action']) && $_GET['action'] === 'download_template') {
   seb_output_devices_xlsx_template($catMapForTemplate);
 }
 
+// === 1.5. Upload ảnh hàng loạt theo từng đợt nhỏ (AJAX chunked upload) ===
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'upload_batch_image_chunk') {
+  header('Content-Type: application/json; charset=utf-8');
+
+  if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+    http_response_code(403);
+    echo json_encode([
+      'success' => false,
+      'message' => 'CSRF token không hợp lệ. Vui lòng tải lại trang và thử lại.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+  }
+
+  if (($_POST['reset'] ?? '') === '1' || !isset($_SESSION['excel_batch_uploaded_images']) || !is_array($_SESSION['excel_batch_uploaded_images'])) {
+    $_SESSION['excel_batch_uploaded_images'] = [];
+  }
+
+  $uploaded = 0;
+  $failed = 0;
+  $errors = [];
+
+  if (!empty($_FILES['BatchImages']['name']) && is_array($_FILES['BatchImages']['name'])) {
+    $imgCount = count($_FILES['BatchImages']['name']);
+    for ($i = 0; $i < $imgCount; $i++) {
+      $errCode = $_FILES['BatchImages']['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+      $fileName = (string) ($_FILES['BatchImages']['name'][$i] ?? '');
+      if ($errCode !== UPLOAD_ERR_OK) {
+        $failed++;
+        if (count($errors) < 5) {
+          $errors[] = $fileName . ': lỗi upload (mã ' . (int) $errCode . ').';
+        }
+        continue;
+      }
+
+      $singleFile = [
+        'name' => $fileName,
+        'type' => $_FILES['BatchImages']['type'][$i] ?? '',
+        'tmp_name' => $_FILES['BatchImages']['tmp_name'][$i] ?? '',
+        'error' => $errCode,
+        'size' => $_FILES['BatchImages']['size'][$i] ?? 0,
+      ];
+      $upRes = validate_and_upload_file($singleFile);
+      if (!empty($upRes['success']) && !empty($upRes['filename'])) {
+        $origLower = mb_strtolower(trim($fileName), 'UTF-8');
+        $origBase = mb_strtolower(pathinfo($origLower, PATHINFO_FILENAME), 'UTF-8');
+        $_SESSION['excel_batch_uploaded_images'][$origLower] = $upRes['filename'];
+        $_SESSION['excel_batch_uploaded_images'][$origBase] = $upRes['filename'];
+        $uploaded++;
+      } else {
+        $failed++;
+        if (count($errors) < 5) {
+          $errors[] = $fileName . ': ' . ($upRes['message'] ?? 'Không thể tải ảnh.');
+        }
+      }
+    }
+  }
+
+  echo json_encode([
+    'success' => true,
+    'uploaded' => $uploaded,
+    'failed' => $failed,
+    'errors' => $errors,
+  ], JSON_UNESCAPED_UNICODE);
+  exit;
+}
+
 // === 2. Xử lý các thao tác trên bảng Xem trước (Xóa 1 dòng / Hủy / Xác nhận lưu) ===
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array($_POST['action'], ['import_remove_item', 'import_remove_items', 'import_cancel', 'import_confirm'], true)) {
   if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -116,7 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
   } else {
     $act = $_POST['action'];
     if ($act === 'import_cancel') {
-      unset($_SESSION['excel_import_preview']);
+      unset($_SESSION['excel_import_preview'], $_SESSION['excel_batch_uploaded_images']);
       $message = 'Đã hủy phiên nhập thiết bị từ Excel.';
       $messageType = 'success';
     } elseif ($act === 'import_remove_item') {
@@ -148,6 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
       } else {
         $inserted = 0;
         $skipped = 0;
+        $deviceCodeState = admin_build_device_code_state($conn);
         foreach ($previewItems as $item) {
           $ten = (string) ($item['ten'] ?? '');
           $danhmuc = (string) ($item['maDanhMuc'] ?? 'TB');
@@ -157,7 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
           $phukien = (string) ($item['phuKien'] ?? '');
           $hinh = (string) ($item['hinhAnh'] ?? '');
           $idActive = 2;
-          $ma = admin_generate_device_code($conn, $danhmuc);
+          $ma = admin_next_device_code_from_state($deviceCodeState, $danhmuc);
 
           $sql = "INSERT INTO Kho (MaThietBi, TenThietBi, MaDanhMuc, SoLuong, TinhTrang, HinhAnh, ThongTin, PhuKien, IDActive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
           $params = array(&$ma, &$ten, &$danhmuc, &$sl, &$tinhtrang, &$hinh, &$thongtin, &$phukien, &$idActive);
@@ -168,7 +274,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
             $skipped++;
           }
         }
-        unset($_SESSION['excel_import_preview']);
+        unset($_SESSION['excel_import_preview'], $_SESSION['excel_batch_uploaded_images']);
         $message = "Đã xác nhận và nhập thành công {$inserted} thiết bị vào kho" . ($skipped > 0 ? " (bỏ qua {$skipped} dòng lỗi)." : '.');
         $messageType = $inserted > 0 ? 'success' : 'danger';
         if ($inserted > 0) {
@@ -189,6 +295,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $messageType = 'danger';
   } else {
     $uploadedImageMap = [];
+    if (($_POST['batch_images_chunked'] ?? '') === '1' && !empty($_SESSION['excel_batch_uploaded_images']) && is_array($_SESSION['excel_batch_uploaded_images'])) {
+      $uploadedImageMap = $_SESSION['excel_batch_uploaded_images'];
+    }
     if (!empty($_FILES['BatchImages']['name']) && is_array($_FILES['BatchImages']['name'])) {
       $imgCount = count($_FILES['BatchImages']['name']);
       for ($i = 0; $i < $imgCount; $i++) {
@@ -211,6 +320,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         }
       }
     }
+    unset($_SESSION['excel_batch_uploaded_images']);
 
     $ext = strtolower(pathinfo($_FILES['ExcelFile']['name'], PATHINFO_EXTENSION));
     $tmpPath = $_FILES['ExcelFile']['tmp_name'];
@@ -971,9 +1081,10 @@ admin_render_page_intro(
         </a>
       </div>
       <div class="admin-card-body">
-        <form method="POST" enctype="multipart/form-data">
+        <form method="POST" enctype="multipart/form-data" id="excelImportForm">
           <input type="hidden" name="action" value="import_excel">
           <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+          <input type="hidden" name="batch_images_chunked" id="batchImagesChunkedInput" value="0">
           <div class="admin-form-grid">
             <div class="admin-field admin-col-6">
               <label for="ExcelFile">1. Chọn file Excel danh sách (.xlsx) *</label>
@@ -985,8 +1096,18 @@ admin_render_page_intro(
               <small style="color:#64748b;display:block;margin-top:4px;">Chỉ cần ghi tên ảnh không đuôi trong Excel (vd: <code>micro_shure</code>) — hệ thống tự khớp với file ảnh bạn chọn.</small>
             </div>
           </div>
+          <div id="batchUploadProgressWrap" style="display:none;margin-top:12px;padding:12px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;color:#0f4c81;margin-bottom:6px;">
+              <span id="batchUploadProgressText">Đang chuẩn bị tải ảnh...</span>
+              <span id="batchUploadProgressPercent">0%</span>
+            </div>
+            <div style="width:100%;height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+              <div id="batchUploadProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#0284c7,#16a34a);transition:width 0.2s ease;"></div>
+            </div>
+            <div id="batchUploadErrorText" style="display:none;margin-top:8px;font-size:12.5px;color:#dc2626;"></div>
+          </div>
           <div class="admin-actions" style="margin-top:14px;">
-            <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-eye"></i> Tải lên &amp; Xem trước danh sách</button>
+            <button type="submit" id="excelImportSubmitBtn" class="admin-btn admin-btn-primary"><i class="fas fa-eye"></i> Tải lên &amp; Xem trước danh sách</button>
           </div>
         </form>
 
@@ -1511,6 +1632,145 @@ admin_render_page_intro(
         closeDeviceEditModal();
       }
     });
+
+    // ===== Chia nhỏ ảnh BatchImages[] để upload tuần tự trước khi submit Excel =====
+    (function () {
+      const excelForm = document.getElementById('excelImportForm');
+      const excelFileInput = document.getElementById('ExcelFile');
+      const batchImagesInput = document.getElementById('BatchImages');
+      const chunkedFlagInput = document.getElementById('batchImagesChunkedInput');
+      const submitBtn = document.getElementById('excelImportSubmitBtn');
+      const progressWrap = document.getElementById('batchUploadProgressWrap');
+      const progressText = document.getElementById('batchUploadProgressText');
+      const progressPercent = document.getElementById('batchUploadProgressPercent');
+      const progressBar = document.getElementById('batchUploadProgressBar');
+      const errorText = document.getElementById('batchUploadErrorText');
+
+      if (!excelForm || !batchImagesInput || !chunkedFlagInput) {
+        return;
+      }
+
+      const MAX_FILES_PER_CHUNK = 10;
+      const MAX_BYTES_PER_CHUNK = 2 * 1024 * 1024; // 2MB
+
+      function buildChunks(fileList) {
+        const chunks = [];
+        let current = [];
+        let currentBytes = 0;
+
+        for (let i = 0; i < fileList.length; i++) {
+          const f = fileList[i];
+          const fSize = f.size || 0;
+          if (current.length > 0 && (current.length >= MAX_FILES_PER_CHUNK || currentBytes + fSize > MAX_BYTES_PER_CHUNK)) {
+            chunks.push(current);
+            current = [];
+            currentBytes = 0;
+          }
+          current.push(f);
+          currentBytes += fSize;
+        }
+        if (current.length > 0) {
+          chunks.push(current);
+        }
+        return chunks;
+      }
+
+      excelForm.addEventListener('submit', async function (ev) {
+        if (!excelFileInput || !excelFileInput.files || excelFileInput.files.length === 0) {
+          return;
+        }
+
+        const files = batchImagesInput.files ? Array.from(batchImagesInput.files) : [];
+        if (files.length === 0) {
+          chunkedFlagInput.value = '0';
+          return;
+        }
+
+        ev.preventDefault();
+
+        const totalFiles = files.length;
+        const chunks = buildChunks(files);
+        let processedCount = 0;
+        let failedCount = 0;
+        const sampleErrors = [];
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (progressWrap) progressWrap.style.display = '';
+        if (errorText) {
+          errorText.style.display = 'none';
+          errorText.textContent = '';
+        }
+
+        const updateProgress = (done, label) => {
+          const pct = Math.min(100, Math.round((done / totalFiles) * 100));
+          if (progressText) progressText.textContent = label || ('Đang tải ảnh ' + done + '/' + totalFiles + '...');
+          if (progressPercent) progressPercent.textContent = pct + '%';
+          if (progressBar) progressBar.style.width = pct + '%';
+        };
+
+        updateProgress(0, 'Đang tải ảnh 0/' + totalFiles + '...');
+
+        try {
+          for (let c = 0; c < chunks.length; c++) {
+            const chunk = chunks[c];
+            const fd = new FormData();
+            fd.append('action', 'upload_batch_image_chunk');
+            fd.append('csrf_token', deviceCsrfToken);
+            fd.append('reset', c === 0 ? '1' : '0');
+            chunk.forEach((file) => {
+              fd.append('BatchImages[]', file, file.name);
+            });
+
+            const res = await fetch('admin_thiet_bi.php', {
+              method: 'POST',
+              body: fd,
+              credentials: 'same-origin',
+            });
+
+            if (!res.ok) {
+              throw new Error('Máy chủ trả về lỗi HTTP ' + res.status + ' ở đợt ảnh #' + (c + 1));
+            }
+
+            let data;
+            try {
+              data = await res.json();
+            } catch (parseErr) {
+              throw new Error('Phiên đăng nhập có thể đã hết hạn hoặc máy chủ trả về phản hồi không hợp lệ.');
+            }
+
+            if (!data || !data.success) {
+              throw new Error((data && data.message) ? data.message : ('Tải đợt ảnh #' + (c + 1) + ' thất bại.'));
+            }
+
+            processedCount += chunk.length;
+            failedCount += Number(data.failed || 0);
+            if (Array.isArray(data.errors) && data.errors.length > 0 && sampleErrors.length < 5) {
+              data.errors.forEach((msg) => {
+                if (sampleErrors.length < 5) sampleErrors.push(msg);
+              });
+            }
+
+            updateProgress(processedCount, 'Đang tải ảnh ' + processedCount + '/' + totalFiles + '...');
+          }
+
+          if (failedCount > 0 && errorText) {
+            errorText.style.display = '';
+            errorText.textContent = 'Lưu ý: ' + failedCount + ' ảnh không tải được (' + sampleErrors.join('; ') + '). Hệ thống vẫn tiếp tục đọc file Excel...';
+          }
+
+          updateProgress(totalFiles, 'Đã tải xong ' + totalFiles + '/' + totalFiles + ' ảnh. Đang đọc file Excel...');
+          chunkedFlagInput.value = '1';
+          batchImagesInput.disabled = true;
+          HTMLFormElement.prototype.submit.call(excelForm);
+        } catch (err) {
+          if (errorText) {
+            errorText.style.display = '';
+            errorText.textContent = 'Lỗi tải ảnh: ' + (err && err.message ? err.message : 'Không xác định') + '. Vui lòng thử lại.';
+          }
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    })();
   </script>
   <style>
     .admin-form-grid-vertical {

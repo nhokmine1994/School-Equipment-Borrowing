@@ -55,12 +55,15 @@ function seb_api_format_time_ago($dateValue)
 
 function seb_api_resolve_user_payload($user)
 {
-    $role = strtolower(trim((string) ($user['role'] ?? 'user')));
+    $role = strtolower(trim((string) ($user['role'] ?? 'teacher')));
+    if ($role === '' || $role === 'user') {
+        $role = 'teacher';
+    }
     $username = (string) ($user['username'] ?? '');
     $display = trim((string) ($user['display_name'] ?? $user['name'] ?? $user['full_name'] ?? $username));
     return [
         'username' => $username,
-        'role' => $role !== '' ? $role : 'user',
+        'role' => $role,
         'type' => (string) ($user['type'] ?? ''),
         'name' => $display,
         'display_name' => $display,
@@ -124,7 +127,10 @@ switch ($action) {
             seb_json_response(['ok' => false, 'error' => 'Sai tài khoản hoặc mật khẩu'], 401);
         }
 
-        $roleValue = strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'user')));
+        $roleValue = strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'teacher')));
+        if ($roleValue === '' || $roleValue === 'user') {
+            $roleValue = 'teacher';
+        }
         if ($roleValue === 'pending') {
             seb_json_response(['ok' => false, 'error' => 'Tài khoản của bạn đang chờ quản trị viên duyệt.'], 403);
         }

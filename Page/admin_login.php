@@ -96,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $user = [
               'username' => $row['TaiKhoan'],
-              'role' => strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'user'))),
+              'role' => strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'teacher'))),
               'display_name' => $displayName,
             ];
             login_user($user);

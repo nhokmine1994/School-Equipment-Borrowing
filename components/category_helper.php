@@ -1,13 +1,19 @@
 <?php
 
-function seb_load_category_map($conn)
+function seb_load_category_map($conn, $forceRefresh = false)
 {
-    $categoryMap = array();
+    static $cache = array();
 
     if (empty($conn) || !function_exists('sqlsrv_query')) {
-        return $categoryMap;
+        return array();
     }
 
+    $cacheKey = is_object($conn) ? spl_object_hash($conn) : (string) (int) $conn;
+    if (!$forceRefresh && array_key_exists($cacheKey, $cache)) {
+        return $cache[$cacheKey];
+    }
+
+    $categoryMap = array();
     $stmt = sqlsrv_query($conn, 'SELECT MaDanhMuc, TenDanhMuc FROM DanhMuc ORDER BY TenDanhMuc');
     if ($stmt === false) {
         return $categoryMap;
@@ -20,6 +26,7 @@ function seb_load_category_map($conn)
         }
     }
 
+    $cache[$cacheKey] = $categoryMap;
     return $categoryMap;
 }
 

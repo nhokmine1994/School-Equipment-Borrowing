@@ -19,7 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'add') {
             $username = trim($_POST['username'] ?? '');
             $password = (string) ($_POST['password'] ?? '');
-            $role = trim($_POST['role'] ?? 'user');
+            $role = strtolower(trim((string) ($_POST['role'] ?? 'teacher')));
+            if (!in_array($role, ['teacher', 'admin'], true)) {
+                $role = 'teacher';
+            }
             $fullname = trim($_POST['fullname'] ?? '');
             $phone = trim($_POST['phone'] ?? '');
             $email = trim($_POST['email'] ?? '');
@@ -45,7 +48,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($action === 'edit') {
             $username = trim($_POST['username'] ?? '');
-            $role = trim($_POST['role'] ?? 'user');
+            $role = strtolower(trim((string) ($_POST['role'] ?? 'teacher')));
+            if (!in_array($role, ['teacher', 'admin', 'pending', 'rejected'], true)) {
+                $role = 'teacher';
+            }
             $fullname = trim($_POST['fullname'] ?? '');
             $phone = trim($_POST['phone'] ?? '');
             $email = trim($_POST['email'] ?? '');
@@ -115,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = 'Thiếu username để duyệt.';
             $messageType = 'danger';
           } else {
-            $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = 'user' WHERE TaiKhoan = ? AND LOWER(LTRIM(RTRIM(LoaiTaiKhoan))) = 'pending'";
+            $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = 'teacher' WHERE TaiKhoan = ? AND LOWER(LTRIM(RTRIM(LoaiTaiKhoan))) = 'pending'";
             $params = array(&$username);
             $stmt = sqlsrv_prepare($conn, $sql, $params);
             if ($stmt && sqlsrv_execute($stmt)) {
@@ -195,13 +201,11 @@ $rejectedUsers = count(array_filter($users, function ($item) {
   return strtolower(trim((string) ($item['LoaiTaiKhoan'] ?? ''))) === 'rejected';
 }));
 $adminCount = count(array_filter($users, function ($item) {
-    return strtolower((string) ($item['LoaiTaiKhoan'] ?? '')) === 'admin';
+    return strtolower(trim((string) ($item['LoaiTaiKhoan'] ?? ''))) === 'admin';
 }));
 $teacherCount = count(array_filter($users, function ($item) {
-    return strtolower((string) ($item['LoaiTaiKhoan'] ?? '')) === 'teacher';
-}));
-$studentCount = count(array_filter($users, function ($item) {
-  return strtolower((string) ($item['LoaiTaiKhoan'] ?? '')) === 'user';
+    $r = strtolower(trim((string) ($item['LoaiTaiKhoan'] ?? '')));
+    return $r === 'teacher' || $r === 'user' || $r === '';
 }));
 
 require_once __DIR__ . '/../components/admin_layout.php';
@@ -229,12 +233,7 @@ admin_render_page_intro(
       <article class="admin-card admin-stat">
         <p class="admin-stat-label">Giáo viên</p>
         <p class="admin-stat-value"><?php echo $teacherCount; ?></p>
-        <p class="admin-stat-desc">Tài khoản vai trò teacher.</p>
-      </article>
-      <article class="admin-card admin-stat">
-        <p class="admin-stat-label">Người dùng thường</p>
-        <p class="admin-stat-value"><?php echo $studentCount; ?></p>
-        <p class="admin-stat-desc">Các tài khoản vai trò user.</p>
+        <p class="admin-stat-desc">Tài khoản giáo viên (teacher).</p>
       </article>
       <article class="admin-card admin-stat">
         <p class="admin-stat-label">Chờ duyệt</p>
@@ -331,18 +330,19 @@ admin_render_page_intro(
                     $phone = htmlspecialchars($u['SoDienThoai'] ?? '');
                     $email = htmlspecialchars($u['Email'] ?? '');
                     $subject = htmlspecialchars($u['BoMon'] ?? '');
-                    $role = strtolower(trim((string) ($u['LoaiTaiKhoan'] ?? 'user')));
+                    $role = strtolower(trim((string) ($u['LoaiTaiKhoan'] ?? 'teacher')));
+                    if ($role === '' || $role === 'user') {
+                        $role = 'teacher';
+                    }
                     $chipClass = 'admin-chip-primary';
                     if ($role === 'admin') {
                         $chipClass = 'admin-chip-danger';
                     } elseif ($role === 'teacher') {
-                        $chipClass = 'admin-chip-warning';
+                        $chipClass = 'admin-chip-success';
                     } elseif ($role === 'pending') {
                       $chipClass = 'admin-chip-warning';
                     } elseif ($role === 'rejected') {
                       $chipClass = 'admin-chip-danger';
-                    } else {
-                        $chipClass = 'admin-chip-success';
                     }
                     $editPayload = [
                         'username' => (string) ($u['TaiKhoan'] ?? ''),
@@ -350,7 +350,7 @@ admin_render_page_intro(
                         'phone' => (string) ($u['SoDienThoai'] ?? ''),
                         'email' => (string) ($u['Email'] ?? ''),
                         'boMon' => (string) ($u['BoMon'] ?? ''),
-                        'role' => (string) ($u['LoaiTaiKhoan'] ?? 'user'),
+                        'role' => $role,
                     ];
                     $editPayloadJson = htmlspecialchars(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8');
                   ?>
@@ -445,7 +445,6 @@ admin_render_page_intro(
                 <div class="admin-field admin-col-12">
                   <label>Role</label>
                   <select class="admin-select" name="role">
-                    <option value="user">user - người dùng bình thường</option>
                     <option value="teacher">teacher - giáo viên</option>
                     <option value="admin">admin - quản trị viên</option>
                   </select>
@@ -506,10 +505,10 @@ admin_render_page_intro(
                 <div class="admin-field admin-col-4">
                   <label>Role</label>
                   <select class="admin-input" name="role" id="editRole">
-                    <option value="pending">pending</option>
-                    <option value="user">user</option>
-                    <option value="teacher">teacher</option>
-                    <option value="admin">admin</option>
+                    <option value="teacher">teacher - giáo viên</option>
+                    <option value="admin">admin - quản trị viên</option>
+                    <option value="pending">pending - chờ duyệt</option>
+                    <option value="rejected">rejected - bị từ chối</option>
                   </select>
                 </div>
                 <div class="admin-field admin-col-12">
@@ -549,7 +548,7 @@ admin_render_page_intro(
         if (editPhone) editPhone.value = user.phone || '';
         if (editEmail) editEmail.value = user.email || '';
         if (editBoMon) editBoMon.value = user.boMon || '';
-        if (editRole) editRole.value = user.role || 'user';
+        if (editRole) editRole.value = (user.role && user.role !== 'user') ? user.role : 'teacher';
         if (editPassword) editPassword.value = '';
 
         userEditModal.style.display = 'flex';

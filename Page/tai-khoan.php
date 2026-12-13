@@ -78,7 +78,10 @@ if(isset($_POST['login']))
     }
 
     if ($isAuthenticated) {
-        $roleValue = strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'user')));
+        $roleValue = strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'teacher')));
+        if ($roleValue === '' || $roleValue === 'user') {
+            $roleValue = 'teacher';
+        }
         if ($roleValue === 'pending' || $roleValue === 'rejected') {
             http_response_code(403);
             echo $roleValue === 'rejected'
