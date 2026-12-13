@@ -4,6 +4,9 @@ RewriteEngine On
 RewriteRule ^\. - [F,L]
 RewriteRule ^(backups|logs|sql|tools|docs|src|vendor|components|node_modules|text)(/|$) - [F,L]
 RewriteRule ^(connect\.php|package\.json|package-lock\.json|vite\.config\.js)$ - [F,L]
+# Script thử nghiệm/bảo trì cũ (nếu còn sót trên máy chủ)
+RewriteRule ^(reset_admin|create_test_user|delete_test_user|check_taikhoan|check_total_devices|drop_monhoc|db_cli_probe|db_probe3|mini_probe|setup_views|kho)\.php$ - [F,L,NC]
+RewriteRule ^Page/debug_db\.php$ - [F,L,NC]
 
 # 1. File/directory thực sự tồn tại → serve trực tiếp
 RewriteCond %{REQUEST_FILENAME} -f [OR]

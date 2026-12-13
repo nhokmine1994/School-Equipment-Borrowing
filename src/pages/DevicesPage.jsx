@@ -75,6 +75,8 @@ export default function DevicesPage() {
           category: item.category || 'Khác',
           subject: item.subject || 'Chung',
           quantity: Number(item.quantity ?? 0),
+          fixedQuantity: Number(item.fixedQuantity ?? 0),
+          borrowedQuantity: Number(item.borrowedQuantity ?? 0),
           status: item.statusLabel || item.status || 'Chưa cập nhật',
         })));
       }
@@ -84,6 +86,17 @@ export default function DevicesPage() {
 
   const categories = useMemo(() => [...new Set(devices.map((item) => item.category).filter(Boolean))], [devices]);
   const subjects = useMemo(() => [...new Set(devices.map((item) => item.subject).filter(Boolean))], [devices]);
+  // Toàn bộ thiết bị loại này đã giao cố định cho giáo viên (không còn cái nào cho mượn, không ai đang mượn)
+  const isFixedOnly = (device) => Number(device.quantity) === 0 && Number(device.fixedQuantity) > 0 && Number(device.borrowedQuantity || 0) === 0;
+  const statusText = (device) => (isFixedOnly(device) ? 'Cố định' : device.status);
+  const FixedTag = ({ device }) => (Number(device.fixedQuantity) > 0 ? (
+    <span
+      title="Số thiết bị đã giao cố định cho giáo viên quản lý"
+      style={{ display: 'inline-block', marginLeft: 6, padding: '1px 8px', borderRadius: 999, background: '#fef3c7', color: '#92400e', fontSize: 12, fontWeight: 600 }}
+    >
+      🚩 Cố định: {device.fixedQuantity}
+    </span>
+  ) : null);
   const isUnavailable = (device) => /hết|het|hết hàng|unavailable|ngưng|ngung|hỏng|hong|bao tri|bảo trì/i.test(device.status) || device.quantity === 0;
   const visible = devices
     .filter((item) => {
@@ -127,6 +140,7 @@ export default function DevicesPage() {
 
   const borrowButtonText = (device) => {
     if (/hết|het|hết hàng|unavailable|ngưng|ngung|hỏng|hong|bao tri|bảo trì/i.test(device.status)) return 'Chờ nhập kho';
+    if (isFixedOnly(device)) return 'CỐ ĐỊNH';
     if (device.quantity === 0) return 'HẾT';
     return 'Mượn';
   };
@@ -186,7 +200,8 @@ export default function DevicesPage() {
                 </div>
                 <h3 style={{ margin: '4px 0', color: '#0f172a' }}>{qrMatchedDevice.name} ({qrMatchedDevice.id})</h3>
                 <div style={{ fontSize: 13, color: '#475569' }}>
-                  Còn lại: <strong>{qrMatchedDevice.quantity}</strong> · Trạng thái: <strong>{qrMatchedDevice.status}</strong>
+                  Còn lại: <strong>{qrMatchedDevice.quantity}</strong> · Trạng thái: <strong>{statusText(qrMatchedDevice)}</strong>
+                  <FixedTag device={qrMatchedDevice} />
                 </div>
               </div>
               <button
@@ -262,7 +277,8 @@ export default function DevicesPage() {
                     {device.description ? <p><strong>Thông tin:</strong> {device.description}</p> : null}
                     <p>
                       <strong>Trạng thái:</strong>{' '}
-                      <span className={`status ${unavailable ? 'unavailable' : 'available'}`}>{device.status}</span>
+                      <span className={`status ${unavailable ? 'unavailable' : 'available'}`}>{statusText(device)}</span>
+                      <FixedTag device={device} />
                     </p>
                   </div>
                   <div className="device-actions">
@@ -320,8 +336,9 @@ export default function DevicesPage() {
                   <div>
                     <strong>Trạng thái:</strong>{' '}
                     <span className={`status ${isUnavailable(activeDevice) ? 'unavailable' : 'available'}`}>
-                      {activeDevice.status}
+                      {statusText(activeDevice)}
                     </span>
+                    <FixedTag device={activeDevice} />
                   </div>
                   {activeDevice.description ? (
                     <div><strong>Thông tin kỹ thuật:</strong> {activeDevice.description}</div>

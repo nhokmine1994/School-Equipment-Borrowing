@@ -3,6 +3,7 @@
 session_start();
 
 require_once __DIR__ . '/../connect.php';
+require_once __DIR__ . '/../components/password_helper.php';
 
 function resolveSafeReturnUrl($candidate)
 {
@@ -72,13 +73,8 @@ if(isset($_POST['login']))
     $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
     $isAuthenticated = false;
     if ($row) {
-        $storedPassword = trim((string) ($row['MatKhau'] ?? ''));
-        if ($storedPassword !== '' && password_verify($mk, $storedPassword)) {
-            $isAuthenticated = true;
-        } elseif ($storedPassword !== '' && $storedPassword === $mk) {
-            // Fallback for legacy plaintext passwords.
-            $isAuthenticated = true;
-        }
+        // bcrypt; mật khẩu thô cũ (nếu còn) được băm lại ngay khi đăng nhập đúng.
+        $isAuthenticated = seb_password_check_and_upgrade($conn, (string) ($row['TaiKhoan'] ?? $tk), (string) $mk, $row['MatKhau'] ?? '');
     }
 
     if ($isAuthenticated) {

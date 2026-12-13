@@ -43,8 +43,10 @@ export default function LegacyHeader() {
       const now = Date.now();
 
       // Thông báo nhắc trả / quá hạn cho người dùng (và cả admin nếu có mượn)
+      // Chỉ phiếu đang mượn thật (trạng thái PHIẾU = Đã duyệt), bỏ phiếu 🚩 Cố định (giao dài hạn, không nhắc trả).
+      // Lưu ý: b.status / b.statusLabel là trạng thái THIẾT BỊ trong kho, không dùng để xét phiếu.
       const activeBorrows = borrows.filter((b) =>
-        /duyệt|đang mượn|approved|borrowed/i.test(String(b.status || b.statusLabel || '')),
+        !b.isFixed && /^(đã duyệt|approved|đang mượn|borrowed)$/i.test(String(b.borrowStatus || '').trim()),
       );
       activeBorrows.forEach((b) => {
         const dueRaw = b.expectedReturn || b.hanTra || b.returnDate;

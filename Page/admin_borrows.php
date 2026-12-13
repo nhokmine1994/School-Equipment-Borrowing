@@ -17,10 +17,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = $_POST['action'] ?? '';
         $borrow_id = trim((string) ($_POST['borrow_id'] ?? ''));
 
-        // Helper: cập nhật trạng thái phiếu + đồng bộ kho theo đúng logic sp_DuyetMuon / sp_TraThietBi:
-        //   pending → approved : TRỪ Kho.SoLuong (thiết bị đi ra khỏi kho)
-        //   returned           : CỘNG lại Kho.SoLuong (phục hồi số liệu)
-        //   rejected           : không đổi kho (chưa từng trừ)
+        // Helper: cập nhật trạng thái phiếu + đồng bộ kho trong MỘT transaction.
+        //   Chờ duyệt → Đã duyệt : TRỪ Kho.SoLuong (thiết bị ra khỏi kho)
+        //   Chờ duyệt → Từ chối  : không đổi kho
+        //   Đã duyệt  → Đã trả   : CỘNG lại Kho.SoLuong
+        // Chống sai lệch tồn khi nhiều thao tác đồng thời:
+        //   - khóa các dòng PhieuMuon của phiếu (UPDLOCK) → hai admin không xử lý trùng một phiếu;
+        //   - khóa dòng Kho (UPDLOCK) rồi trừ bằng điều kiện "SoLuong >= số cần trừ" trong cùng câu UPDATE.
+        // Trạng thái luôn được ghi bằng nhãn chuẩn (Chờ duyệt / Đã duyệt / Từ chối / Đã trả).
         if (!function_exists('admin_borrow_set_status')) {
           function admin_borrow_set_status($conn, $borrowId, $newStatus, $hanTra = null)
           {
@@ -28,104 +32,315 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               return ['ok' => false, 'error' => 'Thiếu mã phiếu mượn.'];
             }
 
-            // 0. ĐỌC TRẠNG THÁI HIỆN TẠI TRƯỚC KHI UPDATE (để biết phiếu đã trừ/cộng kho chưa)
-            $info = @sqlsrv_query($conn, "SELECT MaThietBi, SoLuong, ISNULL(TinhTrangMuon, '') AS TrangThai FROM PhieuMuon WHERE SoPhieuMuon = ?", [$borrowId]);
-            if (!$info || !($phieu = sqlsrv_fetch_array($info, SQLSRV_FETCH_ASSOC))) {
-              return ['ok' => false, 'error' => 'Phiếu mượn không tồn tại.'];
+            $labels = seb_borrow_status_labels();
+            $newKey = seb_borrow_status_canonical($newStatus);
+            if ($newKey === '') {
+              return ['ok' => false, 'error' => 'Trạng thái mới không hợp lệ.'];
             }
-            $maThietBi = trim((string) ($phieu['MaThietBi'] ?? ''));
-            $soLuong = (int) ($phieu['SoLuong'] ?? 0);
-            $trangThaiCu = trim((string) ($phieu['TrangThai'] ?? ''));
-            $newStatusKey = strtolower(trim((string) $newStatus));
 
-            // 1. Cập nhật trạng thái phiếu (cột TEXT TinhTrangMuon — schema thực tế), fallback numeric
-            if (!function_exists('seb_resolve_phieu_muon_text_status_column')) {
-              return ['ok' => false, 'error' => 'Thiếu helper cột trạng thái.'];
-            }
+            // Cột lưu trạng thái: ưu tiên cột chữ TinhTrangMuon (schema thực tế), dự phòng cột số.
             $textInfo = seb_resolve_phieu_muon_text_status_column($conn);
-            if (!empty($textInfo['ok'])) {
-              $label = function_exists('seb_resolve_borrow_status_label') ? seb_resolve_borrow_status_label($conn, $newStatus) : '';
-              if ($label === '' || $label === null) {
-                $label = (string) $newStatus;
-              }
-              if ($hanTra !== null && trim((string) $hanTra) !== '') {
-                $sqlStatus = "UPDATE PhieuMuon SET [" . str_replace(']', ']]', $textInfo['column']) . "] = ?, HanTra = ? WHERE SoPhieuMuon = ?";
-                $params = [$label, $hanTra, $borrowId];
-              } else {
-                $sqlStatus = "UPDATE PhieuMuon SET [" . str_replace(']', ']]', $textInfo['column']) . "] = ? WHERE SoPhieuMuon = ?";
-                $params = [$label, $borrowId];
-              }
-              $stmt = @sqlsrv_prepare($conn, $sqlStatus, $params);
-              if (!$stmt || !@sqlsrv_execute($stmt)) {
-                return ['ok' => false, 'error' => seb_sql_error_message('Cập nhật trạng thái thất bại.')];
-              }
+            $useText = !empty($textInfo['ok']);
+            $newStatusValue = $labels[$newKey];
+            if ($useText) {
+              $statusColumn = $textInfo['column'];
             } else {
-              $statusInfo = seb_resolve_phieu_muon_status_column($conn);
-              $statusId = seb_resolve_borrow_status_id($conn, $newStatus);
-              if (empty($statusInfo['ok']) || empty($statusId['ok'])) {
-                return ['ok' => false, 'error' => $statusInfo['error'] ?? $statusId['error'] ?? 'Không xác định được trạng thái.'];
+              $numInfo = seb_resolve_phieu_muon_status_column($conn);
+              $numId = seb_resolve_borrow_status_id($conn, $newKey);
+              if (empty($numInfo['ok']) || empty($numId['ok'])) {
+                return ['ok' => false, 'error' => $numInfo['error'] ?? $numId['error'] ?? 'Không xác định được cột trạng thái.'];
               }
-              $sqlStatus = "UPDATE PhieuMuon SET [" . str_replace(']', ']]', $statusInfo['column']) . "] = ? WHERE SoPhieuMuon = ?";
-              if (!(@sqlsrv_query($conn, $sqlStatus, [$statusId['id'], $borrowId]))) {
-                return ['ok' => false, 'error' => seb_sql_error_message('Cập nhật trạng thái thất bại.')];
-              }
+              $statusColumn = $numInfo['column'];
+              $newStatusValue = (int) $numId['id'];
             }
-
-            // 2. Đồng bộ số liệu kho (transaction-safe) — dùng trạng thái đã đọc TRƯỚC update:
-            //    pending → approved : TRỪ SoLuong (thiết bị ra khỏi kho)
-            //    returned           : CỘNG lại SoLuong (phục hồi số liệu)
-            //    rejected           : không đổi kho (chưa từng trừ)
-            // (giữ nguyên biến $maThietBi/$soLuong/$trangThaiCu đã đọc đầu hàm)
-
-            if ($maThietBi === '' || $soLuong <= 0) {
-              return ['ok' => true];
-            }
-
-            $alreadyApproved = in_array($trangThaiCu, ['approved', 'đã duyệt', 'da duyet', 'Đang mượn', 'dang muon'], true);
-            $alreadyReturned = in_array($trangThaiCu, ['returned', 'đã trả', 'da tra', '4'], true);
-
-            $needDeduct = $newStatusKey === 'approved' && !$alreadyApproved;
-            $needRestore = $newStatusKey === 'returned' && !$alreadyReturned;
-
-            if (!$needDeduct && !$needRestore) {
-              return ['ok' => true];
-            }
+            $statusColSql = '[' . str_replace(']', ']]', $statusColumn) . ']';
 
             if (sqlsrv_begin_transaction($conn) === false) {
-              return ['ok' => false, 'error' => 'Không mở được transaction kho.'];
+              return ['ok' => false, 'error' => 'Không mở được transaction.'];
+            }
+            $fail = function ($msg) use ($conn) {
+              sqlsrv_rollback($conn);
+              return ['ok' => false, 'error' => $msg];
+            };
+
+            // 1. Đọc & khóa các dòng của phiếu (một số phiếu cũ có nhiều dòng cùng SoPhieuMuon)
+            $rowsStmt = sqlsrv_query(
+              $conn,
+              "SELECT MaThietBi, SoLuong, {$statusColSql} AS TrangThai FROM PhieuMuon WITH (UPDLOCK, ROWLOCK) WHERE SoPhieuMuon = ?",
+              [$borrowId]
+            );
+            if ($rowsStmt === false) {
+              return $fail(seb_sql_error_message('Không đọc được phiếu mượn.'));
+            }
+            $rows = [];
+            while ($r = sqlsrv_fetch_array($rowsStmt, SQLSRV_FETCH_ASSOC)) {
+              $rows[] = $r;
+            }
+            if (empty($rows)) {
+              return $fail('Phiếu mượn không tồn tại.');
             }
 
-            if ($needDeduct) {
-              $luongCheck = @sqlsrv_query($conn, 'SELECT SoLuong FROM Kho WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2', [$maThietBi]);
-              if (!$luongCheck || !($kho = sqlsrv_fetch_array($luongCheck, SQLSRV_FETCH_ASSOC))) {
-                sqlsrv_rollback($conn);
-                return ['ok' => false, 'error' => 'Không tìm thấy thiết bị đang hoạt động trong kho để trừ số lượng.'];
+            $oldKeys = [];
+            foreach ($rows as $r) {
+              $k = seb_borrow_status_canonical($r['TrangThai'] ?? '');
+              $oldKeys[$k === '' ? 'pending' : $k] = true; // trạng thái trống được xem là Chờ duyệt (như giao diện)
+            }
+            if (count($oldKeys) > 1) {
+              return $fail('Phiếu ' . $borrowId . ' có các dòng ở trạng thái khác nhau, cần kiểm tra lại dữ liệu.');
+            }
+            $oldKey = array_key_first($oldKeys);
+
+            // 2. Chỉ cho phép các bước chuyển hợp lệ
+            $allowed = [
+              'pending' => ['approved', 'rejected'],
+              'approved' => ['returned'],
+            ];
+            if (!in_array($newKey, $allowed[$oldKey] ?? [], true)) {
+              return $fail('Không thể chuyển phiếu từ "' . $labels[$oldKey] . '" sang "' . $labels[$newKey] . '".');
+            }
+
+            // 3. Đồng bộ kho
+            foreach ($rows as $r) {
+              $ma = trim((string) ($r['MaThietBi'] ?? ''));
+              $qty = (int) ($r['SoLuong'] ?? 0);
+              if ($ma === '' || $qty <= 0) {
+                continue;
               }
-              $soLuongCon = (int) ($kho['SoLuong'] ?? 0);
-              if ($soLuongCon < $soLuong) {
-                sqlsrv_rollback($conn);
-                return ['ok' => false, 'error' => "Không đủ số lượng thiết bị trong kho (còn {$soLuongCon}, cần {$soLuong})."];
-              }
-              if (!@sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = SoLuong - ? WHERE MaThietBi = ?', [$soLuong, $maThietBi])) {
-                sqlsrv_rollback($conn);
-                return ['ok' => false, 'error' => seb_sql_error_message('Trừ kho thất bại.')];
+
+              if ($newKey === 'approved') {
+                $khoStmt = sqlsrv_query($conn, 'SELECT SoLuong FROM Kho WITH (UPDLOCK, ROWLOCK) WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2', [$ma]);
+                $kho = $khoStmt ? sqlsrv_fetch_array($khoStmt, SQLSRV_FETCH_ASSOC) : null;
+                if ($khoStmt) {
+                  sqlsrv_free_stmt($khoStmt);
+                }
+                if (!$kho) {
+                  return $fail('Không tìm thấy thiết bị ' . $ma . ' đang hoạt động trong kho.');
+                }
+                $con = (int) ($kho['SoLuong'] ?? 0);
+                if ($con < $qty) {
+                  return $fail("Không đủ số lượng {$ma} trong kho (còn {$con}, cần {$qty}).");
+                }
+                $upd = sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = SoLuong - ? WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2 AND SoLuong >= ?', [$qty, $ma, $qty]);
+                if ($upd === false) {
+                  return $fail(seb_sql_error_message('Trừ kho thất bại.'));
+                }
+                if (sqlsrv_rows_affected($upd) === 0) {
+                  return $fail("Không đủ số lượng {$ma} trong kho để duyệt.");
+                }
+              } elseif ($newKey === 'returned') {
+                $upd = sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = SoLuong + ? WHERE MaThietBi = ?', [$qty, $ma]);
+                if ($upd === false) {
+                  return $fail(seb_sql_error_message('Cộng lại kho thất bại.'));
+                }
               }
             }
 
-            if ($needRestore) {
-              if (!@sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = SoLuong + ? WHERE MaThietBi = ?', [$soLuong, $maThietBi])) {
-                sqlsrv_rollback($conn);
-                return ['ok' => false, 'error' => seb_sql_error_message('Phục hồi kho thất bại.')];
-              }
+            // 4. Ghi trạng thái mới (kèm hạn trả khi duyệt)
+            $setHanTra = $newKey === 'approved' && $hanTra !== null && trim((string) $hanTra) !== '' && strtotime((string) $hanTra) !== false;
+            if ($setHanTra) {
+              $sqlStatus = "UPDATE PhieuMuon SET {$statusColSql} = ?, HanTra = ? WHERE SoPhieuMuon = ?";
+              $params = [$newStatusValue, trim((string) $hanTra), $borrowId];
+            } else {
+              $sqlStatus = "UPDATE PhieuMuon SET {$statusColSql} = ? WHERE SoPhieuMuon = ?";
+              $params = [$newStatusValue, $borrowId];
+            }
+            if (sqlsrv_query($conn, $sqlStatus, $params) === false) {
+              return $fail(seb_sql_error_message('Cập nhật trạng thái thất bại.'));
             }
 
             if (sqlsrv_commit($conn) === false) {
-              sqlsrv_rollback($conn);
-              return ['ok' => false, 'error' => 'Commit kho thất bại.'];
+              return $fail('Lưu thay đổi thất bại.');
             }
 
             return ['ok' => true];
           }
+        }
+
+        // Cột + giá trị để GHI một trạng thái chuẩn (cột chữ TinhTrangMuon hoặc cột số).
+        if (!function_exists('admin_borrow_status_write_target')) {
+          function admin_borrow_status_write_target($conn, $key)
+          {
+            $labels = seb_borrow_status_labels();
+            $textInfo = seb_resolve_phieu_muon_text_status_column($conn);
+            if (!empty($textInfo['ok'])) {
+              return ['ok' => true, 'col' => '[' . str_replace(']', ']]', $textInfo['column']) . ']', 'value' => $labels[$key]];
+            }
+            $numInfo = seb_resolve_phieu_muon_status_column($conn);
+            $numId = seb_resolve_borrow_status_id($conn, $key);
+            if (empty($numInfo['ok']) || empty($numId['ok'])) {
+              return ['ok' => false, 'error' => 'Không xác định được cột trạng thái.'];
+            }
+            return ['ok' => true, 'col' => '[' . str_replace(']', ']]', $numInfo['column']) . ']', 'value' => (int) $numId['id']];
+          }
+        }
+
+        // Admin tạo phiếu mượn thay giáo viên (đã duyệt ngay, trừ kho trong MỘT transaction).
+        // $fixed = true → phiếu "Cố định": giao dài hạn, không tính vào số liệu mượn – trả.
+        if (!function_exists('admin_borrow_assign')) {
+          function admin_borrow_assign($conn, $taiKhoan, $maThietBi, $soLuong, $hanTra, $fixed)
+          {
+            $taiKhoan = trim((string) $taiKhoan);
+            $maThietBi = trim((string) $maThietBi);
+            $soLuong = (int) $soLuong;
+            $hanTra = trim((string) $hanTra);
+            if ($taiKhoan === '' || $maThietBi === '') {
+              return ['ok' => false, 'error' => 'Chọn giáo viên và thiết bị.'];
+            }
+            if ($soLuong < 1) {
+              return ['ok' => false, 'error' => 'Số lượng phải từ 1 trở lên.'];
+            }
+            $hanTs = $hanTra !== '' ? strtotime($hanTra) : false;
+            if ($hanTs === false || $hanTs < strtotime(date('Y-m-d'))) {
+              return ['ok' => false, 'error' => 'Hạn trả không hợp lệ (phải từ hôm nay trở đi).'];
+            }
+            $hanTra = date('Y-m-d', $hanTs);
+            if ($fixed && !seb_phieu_muon_has_loai_phieu($conn)) {
+              return ['ok' => false, 'error' => 'CSDL chưa có cột LoaiPhieu. Hãy chạy sql/2026_12_phieu_muon_co_dinh.sql trước khi giao cố định.'];
+            }
+
+            $userStmt = sqlsrv_query($conn, "SELECT TaiKhoan, LoaiTaiKhoan FROM TaiKhoan WHERE TaiKhoan = ?", [$taiKhoan]);
+            $userRow = $userStmt ? sqlsrv_fetch_array($userStmt, SQLSRV_FETCH_ASSOC) : null;
+            if (!$userRow) {
+              return ['ok' => false, 'error' => 'Không tìm thấy tài khoản ' . $taiKhoan . '.'];
+            }
+            $loaiTk = strtolower(trim((string) ($userRow['LoaiTaiKhoan'] ?? '')));
+            if (in_array($loaiTk, ['pending', 'rejected'], true)) {
+              return ['ok' => false, 'error' => 'Tài khoản ' . $taiKhoan . ' chưa được duyệt, không giao thiết bị được.'];
+            }
+
+            $target = admin_borrow_status_write_target($conn, 'approved');
+            if (empty($target['ok'])) {
+              return ['ok' => false, 'error' => $target['error']];
+            }
+
+            if (sqlsrv_begin_transaction($conn) === false) {
+              return ['ok' => false, 'error' => 'Không mở được transaction.'];
+            }
+            $fail = function ($msg) use ($conn) {
+              sqlsrv_rollback($conn);
+              return ['ok' => false, 'error' => $msg];
+            };
+
+            // 1. Khóa dòng kho và trừ tồn có điều kiện (giống khi duyệt phiếu)
+            $khoStmt = sqlsrv_query($conn, 'SELECT TenThietBi, SoLuong FROM Kho WITH (UPDLOCK, ROWLOCK) WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2', [$maThietBi]);
+            $kho = $khoStmt ? sqlsrv_fetch_array($khoStmt, SQLSRV_FETCH_ASSOC) : null;
+            if ($khoStmt) {
+              sqlsrv_free_stmt($khoStmt);
+            }
+            if (!$kho) {
+              return $fail('Không tìm thấy thiết bị ' . $maThietBi . ' đang hoạt động trong kho.');
+            }
+            $con = (int) ($kho['SoLuong'] ?? 0);
+            if ($con < $soLuong) {
+              return $fail("Không đủ số lượng {$maThietBi} trong kho (còn {$con}, cần {$soLuong}).");
+            }
+            $upd = sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = SoLuong - ? WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2 AND SoLuong >= ?', [$soLuong, $maThietBi, $soLuong]);
+            if ($upd === false || sqlsrv_rows_affected($upd) === 0) {
+              return $fail("Không đủ số lượng {$maThietBi} trong kho.");
+            }
+
+            // 2. Tạo phiếu (hàm chung tạo ở trạng thái Chờ duyệt) rồi chuyển ngay sang Đã duyệt
+            $created = seb_create_borrow_request($conn, $taiKhoan, $maThietBi, $maThietBi, (string) ($kho['TenThietBi'] ?? $maThietBi), $soLuong, $hanTra);
+            if (empty($created['ok'])) {
+              return $fail($created['error'] ?? 'Không tạo được phiếu.');
+            }
+            $soPhieu = $created['soPhieuMuon'];
+            $set = "{$target['col']} = ?, HanTra = ?";
+            $params = [$target['value'], $hanTra];
+            if (seb_phieu_muon_has_loai_phieu($conn)) {
+              $set .= ', LoaiPhieu = ?';
+              $params[] = $fixed ? seb_fixed_label() : 'Thường';
+            }
+            $params[] = $soPhieu;
+            $u2 = sqlsrv_query($conn, "UPDATE PhieuMuon SET {$set} WHERE SoPhieuMuon = ?", $params);
+            if ($u2 === false || sqlsrv_rows_affected($u2) === 0) {
+              return $fail(seb_sql_error_message('Không cập nhật được phiếu vừa tạo.'));
+            }
+
+            if (sqlsrv_commit($conn) === false) {
+              return $fail('Lưu thay đổi thất bại.');
+            }
+            return ['ok' => true, 'soPhieuMuon' => $soPhieu];
+          }
+        }
+
+        // Danh sách phiếu cố định đang giao (Đã duyệt), kèm hạn trả.
+        if (!function_exists('admin_borrow_active_fixed')) {
+          function admin_borrow_active_fixed($conn)
+          {
+            $list = [];
+            $statusCol = seb_phieu_muon_status_read_column($conn);
+            if ($statusCol === '' || !seb_phieu_muon_has_loai_phieu($conn)) {
+              return $list;
+            }
+            $stmt = sqlsrv_query(
+              $conn,
+              'SELECT SoPhieuMuon, HanTra, [' . str_replace(']', ']]', $statusCol) . '] AS TrangThai FROM PhieuMuon WHERE ' . seb_sql_loai_phieu_filter($conn, true)
+            );
+            while ($stmt && ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC))) {
+              if (seb_borrow_status_canonical($r['TrangThai'] ?? '') !== 'approved') {
+                continue;
+              }
+              $id = (string) ($r['SoPhieuMuon'] ?? '');
+              $han = $r['HanTra'] ?? null;
+              $hanTs = is_object($han) && method_exists($han, 'format') ? (int) $han->format('U') : ($han ? (int) strtotime((string) $han) : 0);
+              if ($id !== '' && (!isset($list[$id]) || $hanTs > $list[$id])) {
+                $list[$id] = $hanTs;
+              }
+            }
+            return $list; // [SoPhieuMuon => timestamp hạn trả]
+          }
+        }
+
+        if ($action === 'assign') {
+          $isFixed = !empty($_POST['co_dinh']);
+          $result = admin_borrow_assign(
+            $conn,
+            $_POST['tai_khoan'] ?? '',
+            $_POST['ma_thiet_bi'] ?? '',
+            $_POST['so_luong'] ?? 1,
+            $_POST['han_tra'] ?? '',
+            $isFixed
+          );
+          if (empty($result['ok'])) {
+            $message = $result['error'] ?? 'Giao thiết bị thất bại.';
+            $messageType = 'danger';
+          } else {
+            $message = ($isFixed ? 'Đã giao cố định' : 'Đã tạo phiếu mượn') . ' #' . $result['soPhieuMuon'] . ' cho ' . trim((string) ($_POST['tai_khoan'] ?? '')) . '.';
+            add_admin_notification($conn, 'borrow', $isFixed ? 'Giao thiết bị cố định' : 'Admin tạo phiếu mượn', 'Phiếu #' . $result['soPhieuMuon'] . ' giao cho ' . trim((string) ($_POST['tai_khoan'] ?? '')) . '.', 'admin_borrows.php');
+          }
+        }
+
+        if ($action === 'fixed_return_all') {
+          $done = 0;
+          $errors = [];
+          foreach (array_keys(admin_borrow_active_fixed($conn)) as $soPhieu) {
+            $r = admin_borrow_set_status($conn, $soPhieu, 'returned', null);
+            if (!empty($r['ok'])) {
+              $done++;
+            } else {
+              $errors[] = $soPhieu . ': ' . ($r['error'] ?? 'lỗi');
+            }
+          }
+          $message = "Đã thu hồi {$done} phiếu cố định về kho." . (empty($errors) ? '' : ' Lỗi: ' . implode('; ', $errors));
+          $messageType = empty($errors) ? 'success' : 'danger';
+          if ($done > 0) {
+            add_admin_notification($conn, 'borrow', 'Thu hồi thiết bị cố định', "Đã thu hồi {$done} phiếu cố định về kho.", 'admin_borrows.php');
+          }
+        }
+
+        if ($action === 'fixed_extend') {
+          $done = 0;
+          foreach (admin_borrow_active_fixed($conn) as $soPhieu => $hanTs) {
+            // Hạn mới = ngày kết thúc năm học kế tiếp sau hạn cũ (không lùi về quá khứ)
+            $base = max(time(), $hanTs > 0 ? $hanTs + 86400 : 0);
+            $newHan = seb_school_year_end($base);
+            $u = sqlsrv_query($conn, 'UPDATE PhieuMuon SET HanTra = ? WHERE SoPhieuMuon = ?', [$newHan, (string) $soPhieu]);
+            if ($u !== false) {
+              $done++;
+            }
+          }
+          $message = "Đã gia hạn {$done} phiếu cố định sang năm học mới.";
         }
 
         if ($action === 'approve') {
@@ -237,7 +452,9 @@ if (isset($columns['ghichu'])) {
   $ghiChuSql = 'pm.[' . str_replace(']', ']]', $columns['ghichu']['name']) . '] AS GhiChu';
 }
 
-$sql = "SELECT TOP 100
+$loaiPhieuSql = seb_phieu_muon_has_loai_phieu($conn) ? "ISNULL(pm.LoaiPhieu, N'Thường') AS LoaiPhieu" : "N'Thường' AS LoaiPhieu";
+
+$sql = "SELECT TOP 300
          pm.SoPhieuMuon AS BorrowID,
          {$idColSql},
          {$tenColSql} AS TenThietBi,
@@ -247,7 +464,8 @@ $sql = "SELECT TOP 100
          {$actualReturnSql},
          pm.SoLuong,
          {$statusColSql},
-         {$ghiChuSql}
+         {$ghiChuSql},
+         {$loaiPhieuSql}
        FROM PhieuMuon pm
        ORDER BY pm.NgayMuon DESC, pm.SoPhieuMuon DESC";
 
@@ -288,6 +506,22 @@ $tinhTrangRows = [];
 if (!empty($tinhTrangData['ok'])) {
   $tinhTrangRows = $tinhTrangData['rows'];
 }
+
+// Dữ liệu cho form "Giao thiết bị cho giáo viên"
+$assignTeachers = [];
+$tStmt = @sqlsrv_query($conn, "SELECT TaiKhoan, HoVaTen, LoaiTaiKhoan FROM TaiKhoan
+  WHERE LOWER(LTRIM(RTRIM(ISNULL(LoaiTaiKhoan, '')))) NOT IN ('pending', 'rejected', 'admin')
+  ORDER BY HoVaTen, TaiKhoan");
+while ($tStmt && ($r = sqlsrv_fetch_array($tStmt, SQLSRV_FETCH_ASSOC))) {
+  $assignTeachers[] = $r;
+}
+$assignDevices = [];
+$dStmt = @sqlsrv_query($conn, "SELECT MaThietBi, TenThietBi, SoLuong FROM Kho WHERE ISNULL(IDActive, 2) = 2 AND SoLuong > 0 ORDER BY TenThietBi");
+while ($dStmt && ($r = sqlsrv_fetch_array($dStmt, SQLSRV_FETCH_ASSOC))) {
+  $assignDevices[] = $r;
+}
+$hasLoaiPhieu = seb_phieu_muon_has_loai_phieu($conn);
+$schoolYearEnd = seb_school_year_end();
 
 // Defaults for approved/rejected ids
 $defaultApproved = seb_resolve_borrow_status_id($conn, 'approved');
@@ -332,7 +566,8 @@ function admin_borrow_status_key($status)
   }
 
   global $conn;
-  if (ctype_digit($status) && function_exists('seb_resolve_borrow_status_label')) {
+  // Quy mọi cách ghi cũ (số, tiếng Anh, 'Đang mượn'...) về nhãn chuẩn trước khi so sánh
+  if (function_exists('seb_resolve_borrow_status_label')) {
     $resolved = seb_resolve_borrow_status_label($conn, $status);
     if ($resolved !== '') {
       $status = $resolved;
@@ -414,7 +649,10 @@ $pendingCount = count(array_filter($borrows, function ($item) {
 }));
 $approvedCount = count(array_filter($borrows, function ($item) {
   $s = admin_borrow_status_key($item['TrangThai'] ?? '');
-  return in_array($s, ['approved', 'đã duyệt', 'da duyet', '1'], true);
+  return in_array($s, ['approved', 'đã duyệt', 'da duyet', '1'], true) && !seb_is_fixed_loai($item['LoaiPhieu'] ?? '');
+}));
+$fixedCount = count(array_filter($borrows, function ($item) {
+  return admin_borrow_is_approved($item['TrangThai'] ?? '') && seb_is_fixed_loai($item['LoaiPhieu'] ?? '');
 }));
 $returnedCount = count(array_filter($borrows, function ($item) {
   $s = admin_borrow_status_key($item['TrangThai'] ?? '');
@@ -436,7 +674,7 @@ admin_render_page_intro(
     'Xử lý yêu cầu, đánh dấu trả và tạo thông báo tự động cho dashboard.'
 );
 ?>
-    <section class="admin-grid-4">
+    <section class="admin-grid-4" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
       <article class="admin-card admin-stat">
         <p class="admin-stat-label">Chờ duyệt</p>
         <p class="admin-stat-value"><?php echo $pendingCount; ?></p>
@@ -457,11 +695,82 @@ admin_render_page_intro(
         <p class="admin-stat-value"><?php echo $rejectedCount; ?></p>
         <p class="admin-stat-desc">Các đơn không được chấp thuận.</p>
       </article>
+      <article class="admin-card admin-stat">
+        <p class="admin-stat-label">🚩 Đang giao cố định</p>
+        <p class="admin-stat-value"><?php echo $fixedCount; ?></p>
+        <p class="admin-stat-desc">Phiếu dài hạn, không tính vào mượn – trả.</p>
+      </article>
     </section>
 
     <?php if ($message): ?>
       <div class="admin-flash <?php echo $messageType === 'danger' ? 'admin-flash-danger' : ''; ?>"><?php echo htmlspecialchars($message); ?></div>
     <?php endif; ?>
+
+    <section class="admin-card" style="margin-top:16px;">
+      <div class="admin-card-head">
+        <div>
+          <h2 class="admin-card-title"><i class="fas fa-hand-holding" style="color:#0d8abc;margin-right:8px;"></i>Giao thiết bị cho giáo viên</h2>
+          <p class="admin-card-note">Admin chọn giáo viên, thiết bị, số lượng và thời hạn. Phiếu được duyệt và trừ kho ngay. Đánh dấu 🚩 Cố định nếu giao dài hạn (không tính vào mượn – trả, không nhắc trả).</p>
+        </div>
+      </div>
+      <div class="admin-card-body">
+        <form method="post" id="assignForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end;">
+          <input type="hidden" name="action" value="assign">
+          <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+          <div class="admin-field">
+            <label for="assignTeacher">Giáo viên</label>
+            <select class="admin-input" id="assignTeacher" name="tai_khoan" required>
+              <option value="">-- Chọn giáo viên --</option>
+              <?php foreach ($assignTeachers as $t): $tk = (string) ($t['TaiKhoan'] ?? ''); $ten = trim((string) ($t['HoVaTen'] ?? '')); ?>
+                <option value="<?php echo htmlspecialchars($tk); ?>"><?php echo htmlspecialchars(($ten !== '' ? $ten . ' - ' : '') . $tk); ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="admin-field">
+            <label for="assignDevice">Thiết bị (còn trong kho)</label>
+            <select class="admin-input" id="assignDevice" name="ma_thiet_bi" required>
+              <option value="">-- Chọn thiết bị --</option>
+              <?php foreach ($assignDevices as $d): $sl = (int) ($d['SoLuong'] ?? 0); ?>
+                <option value="<?php echo htmlspecialchars((string) $d['MaThietBi']); ?>" data-max="<?php echo $sl; ?>"><?php echo htmlspecialchars((string) $d['TenThietBi'] . ' (' . $d['MaThietBi'] . ') – còn ' . $sl); ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="admin-field">
+            <label for="assignQty">Số lượng</label>
+            <input class="admin-input" type="number" id="assignQty" name="so_luong" min="1" value="1" required>
+          </div>
+          <div class="admin-field">
+            <label for="assignHanTra">Hạn trả</label>
+            <input class="admin-input" type="date" id="assignHanTra" name="han_tra" min="<?php echo date('Y-m-d'); ?>" value="<?php echo date('Y-m-d', strtotime('+7 days')); ?>" required>
+          </div>
+          <div class="admin-field">
+            <label style="display:flex;gap:6px;align-items:center;cursor:pointer;">
+              <input type="checkbox" id="assignFixed" name="co_dinh" value="1" <?php echo $hasLoaiPhieu ? '' : 'disabled'; ?>>
+              🚩 Cố định (hạn mặc định đến <?php echo date('d/m/Y', strtotime($schoolYearEnd)); ?>)
+            </label>
+            <?php if (!$hasLoaiPhieu): ?><small style="color:#b45309;">Cần chạy sql/2026_12_phieu_muon_co_dinh.sql</small><?php endif; ?>
+          </div>
+          <div class="admin-actions">
+            <button type="submit" class="admin-btn admin-btn-success"><i class="fas fa-check"></i> Giao thiết bị</button>
+          </div>
+        </form>
+        <?php if ($hasLoaiPhieu): ?>
+        <div class="admin-actions" style="margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:12px;flex-wrap:wrap;">
+          <span style="font-weight:600;color:#334155;">Cuối năm học (<?php echo $fixedCount; ?> phiếu cố định):</span>
+          <form method="post" onsubmit="return confirm('Gia hạn tất cả phiếu cố định đang giao sang năm học mới?');" style="display:inline;">
+            <input type="hidden" name="action" value="fixed_extend">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+            <button type="submit" class="admin-btn admin-btn-soft" <?php echo $fixedCount ? '' : 'disabled'; ?>><i class="fas fa-calendar-plus"></i> Gia hạn sang năm học mới</button>
+          </form>
+          <form method="post" onsubmit="return confirm('Thu hồi TẤT CẢ thiết bị cố định về kho? Số lượng sẽ được cộng lại vào kho.');" style="display:inline;">
+            <input type="hidden" name="action" value="fixed_return_all">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+            <button type="submit" class="admin-btn admin-btn-danger" <?php echo $fixedCount ? '' : 'disabled'; ?>><i class="fas fa-box-archive"></i> Thu hồi tất cả về kho (kiểm kê)</button>
+          </form>
+        </div>
+        <?php endif; ?>
+      </div>
+    </section>
 
     <section class="admin-card" style="margin-top:16px;">
       <div class="admin-card-head">
@@ -475,6 +784,7 @@ admin_render_page_intro(
           <input id="borrowSearch" class="admin-input" placeholder="Tìm số phiếu, tài khoản, thiết bị, ngày..." style="flex:1" aria-label="Tìm kiếm">
           <select id="borrowStatusFilter" class="admin-input" style="width:220px;" aria-label="Bộ lọc trạng thái">
             <option value="">Tất cả trạng thái</option>
+            <option value="cố định">🚩 Cố định</option>
             <?php if (!empty($tinhTrangRows)): foreach ($tinhTrangRows as $st): ?>
               <option value="<?php echo htmlspecialchars($st['label'] ?? (string)($st['id'] ?? '')); ?>"><?php echo htmlspecialchars($st['label'] ?? (string)($st['id'] ?? '')); ?></option>
             <?php endforeach; else: ?>
@@ -515,6 +825,10 @@ admin_render_page_intro(
                 $statusLabel = seb_resolve_borrow_status_label($conn, $statusRaw);
                 $status = htmlspecialchars($statusLabel);
                 $chipClass = admin_borrow_chip($statusRaw);
+                $isFixedRow = seb_is_fixed_loai($b['LoaiPhieu'] ?? '');
+                $hanRaw = $b['NgayTraDuKien'] ?? null;
+                $hanTs = is_object($hanRaw) && method_exists($hanRaw, 'format') ? (int) $hanRaw->format('U') : ($hanRaw ? (int) strtotime((string) $hanRaw) : 0);
+                $fixedExpired = $isFixedRow && admin_borrow_is_approved($statusRaw) && $hanTs > 0 && $hanTs < strtotime(date('Y-m-d'));
               ?>
               <tr>
                 <td data-label="ID"><?php echo $id; ?></td>
@@ -524,7 +838,11 @@ admin_render_page_intro(
                 <td data-label="NGÀY MƯỢN"><?php echo $ngay_muon; ?></td>
                 <td data-label="NGÀY TRẢ DỰ KIẾN"><?php echo $ngay_tra; ?></td>
                 <td data-label="SL"><?php echo $sl; ?></td>
-                <td data-label="TRẠNG THÁI"><span class="admin-chip <?php echo $chipClass; ?>"><?php echo $status; ?></span></td>
+                <td data-label="TRẠNG THÁI">
+                  <span class="admin-chip <?php echo $chipClass; ?>"><?php echo $status; ?></span>
+                  <?php if ($isFixedRow): ?><span class="admin-chip" style="background:#fef3c7;color:#92400e;margin-left:4px;" title="Giao cố định, không tính vào mượn – trả">🚩 Cố định</span><?php endif; ?>
+                  <?php if ($fixedExpired): ?><span class="admin-chip admin-chip-danger" style="margin-left:4px;">Hết hạn giao</span><?php endif; ?>
+                </td>
                 <td data-label="HÀNH ĐỘNG">
                   <?php if (in_array($statusKey, ['pending','dang cho','đang chờ','chờ duyệt','pending approval','3'], true)): ?>
                     <div class="admin-actions">
@@ -532,7 +850,7 @@ admin_render_page_intro(
                       <button class="admin-btn admin-btn-danger" type="button" onclick="showModal('reject', '<?php echo $id; ?>')">Từ chối</button>
                     </div>
                   <?php elseif (in_array($statusKey, ['approved','đã duyệt','da duyet','1'], true)): ?>
-                    <button class="admin-btn admin-btn-primary" type="button" onclick="markReturned('<?php echo $id; ?>')">Đã trả</button>
+                    <button class="admin-btn admin-btn-primary" type="button" onclick="markReturned('<?php echo $id; ?>', <?php echo $isFixedRow ? 'true' : 'false'; ?>)"><?php echo $isFixedRow ? 'Thu hồi' : 'Đã trả'; ?></button>
                   <?php else: ?>
                     <span class="admin-chip admin-chip-primary">Hoàn tất</span>
                   <?php endif; ?>
@@ -681,6 +999,26 @@ admin_render_page_intro(
       }
     })();
 
+    // Form giao thiết bị: giới hạn số lượng theo tồn kho; tick Cố định → hạn trả mặc định = cuối năm học
+    (function () {
+      const dev = document.getElementById('assignDevice');
+      const qty = document.getElementById('assignQty');
+      const fixed = document.getElementById('assignFixed');
+      const han = document.getElementById('assignHanTra');
+      const YEAR_END = <?php echo json_encode($schoolYearEnd); ?>;
+      const WEEK = <?php echo json_encode(date('Y-m-d', strtotime('+7 days'))); ?>;
+      if (dev && qty) {
+        dev.addEventListener('change', function () {
+          const opt = dev.options[dev.selectedIndex];
+          const max = parseInt(opt && opt.dataset.max, 10);
+          if (max > 0) { qty.max = max; if (parseInt(qty.value, 10) > max) qty.value = max; } else { qty.removeAttribute('max'); }
+        });
+      }
+      if (fixed && han) {
+        fixed.addEventListener('change', function () { han.value = fixed.checked ? YEAR_END : WEEK; });
+      }
+    })();
+
     function showModal(type, id) {
       const approveModal = document.getElementById('approveModal');
       const rejectModal = document.getElementById('rejectModal');
@@ -715,8 +1053,8 @@ admin_render_page_intro(
       event.target.submit();
     }
 
-    async function markReturned(id) {
-      const message = 'Đánh dấu thiết bị này đã được trả?';
+    async function markReturned(id, isFixed) {
+      const message = isFixed ? 'Thu hồi thiết bị cố định này về kho?' : 'Đánh dấu thiết bị này đã được trả?';
       let accepted = false;
       if (typeof window.sebConfirm === 'function') {
         try {

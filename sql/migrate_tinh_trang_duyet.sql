@@ -1,4 +1,6 @@
 /*
+  !!! ĐÃ THAY THẾ bởi 2026_12_chuan_hoa_trang_thai_phieu_muon.sql — KHÔNG CHẠY LẠI FILE NÀY.
+     (Dữ liệu thực tế: cột ID của PhieuMuon đang chứa số thứ tự dòng 1, 2, 3..., không phải mã trạng thái.)
   Migration: TinhTrangDuyet + PhieuMuon status ID
   -------------------------------------------------
   Mục tiêu:

@@ -3,6 +3,7 @@ session_start();
 
 require_once dirname(__DIR__) . '/connect.php';
 require_once dirname(__DIR__) . '/components/seb_db.php';
+require_once dirname(__DIR__) . '/components/password_helper.php';
 
 $conn = seb_require_conn();
 if (!$conn) {
@@ -115,12 +116,8 @@ switch ($action) {
         $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
         $isAuthenticated = false;
         if ($row) {
-            $storedPassword = trim((string) ($row['MatKhau'] ?? ''));
-            if ($storedPassword !== '' && password_verify($mk, $storedPassword)) {
-                $isAuthenticated = true;
-            } elseif ($storedPassword !== '' && $storedPassword === $mk) {
-                $isAuthenticated = true;
-            }
+            // bcrypt; mật khẩu thô cũ (nếu còn) được băm lại ngay khi đăng nhập đúng.
+            $isAuthenticated = seb_password_check_and_upgrade($conn, (string) ($row['TaiKhoan'] ?? $tk), $mk, $row['MatKhau'] ?? '');
         }
 
         if (!$isAuthenticated) {
@@ -160,7 +157,8 @@ switch ($action) {
         $totalDev = (int) ($stats['total_devices'] ?? 0);
         $maintDev = (int) ($stats['maintenance_devices'] ?? 0);
         $borrDev = (int) ($stats['borrowed_devices'] ?? 0);
-        $readyDev = (int) ($stats['ready_devices'] ?? max(0, $totalDev - $maintDev - $borrDev));
+        $fixedDev = (int) ($stats['fixed_devices'] ?? 0);
+        $readyDev = (int) ($stats['ready_devices'] ?? max(0, $totalDev - $maintDev - $borrDev - $fixedDev));
         $pendingReq = (int) ($stats['pending_requests'] ?? 0);
         $totalUsers = (int) ($stats['total_users'] ?? 0);
 
@@ -170,7 +168,7 @@ switch ($action) {
             if (!empty($pendingId['ok']) && !empty($pendingStatus['ok'])) {
                 $pendStmt = @sqlsrv_query(
                     $conn,
-                    'SELECT COUNT(*) AS c FROM PhieuMuon WHERE [' . str_replace(']', ']]', $pendingStatus['column']) . '] = ?',
+                    'SELECT COUNT(*) AS c FROM PhieuMuon WHERE [' . str_replace(']', ']]', $pendingStatus['column']) . '] = ? AND ' . seb_sql_loai_phieu_filter($conn, false),
                     [(int) $pendingId['id']]
                 );
                 if ($pendStmt && ($pendRow = sqlsrv_fetch_array($pendStmt, SQLSRV_FETCH_ASSOC))) {
@@ -198,6 +196,7 @@ switch ($action) {
             'total_devices' => $totalDev,
             'ready_devices' => $readyDev,
             'borrowed_devices' => $borrDev,
+            'fixed_devices' => $fixedDev,
             'pending_requests' => $pendingReq,
             'maintenance_devices' => $maintDev,
             'total_users' => $totalUsers,
@@ -503,7 +502,7 @@ switch ($action) {
             seb_json_response(['ok' => false, 'error' => 'Tài khoản đã tồn tại.'], 409);
         }
 
-        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $hash = seb_password_hash($password);
 
         // Build INSERT dynamically based on actual columns in TaiKhoan table
         $tblCols = seb_get_table_columns_info($conn, 'TaiKhoan');
@@ -712,7 +711,11 @@ switch ($action) {
     case 'report_bug':
     case 'report_damage':
         $body = seb_read_json_body();
-        $reporter = trim((string) ($user['username'] ?? 'khach'));
+        $sessionUser = $_SESSION['user'] ?? null; // trước đây $user chưa được gán ở nhánh này → luôn ghi 'khach'
+        $reporter = trim((string) ($sessionUser['username'] ?? ''));
+        if ($reporter === '') {
+            $reporter = 'khach';
+        }
         $page = trim((string) ($body['page'] ?? ''));
         $desc = trim((string) ($body['description'] ?? ''));
         if ($desc === '') {
@@ -720,15 +723,14 @@ switch ($action) {
         }
         if ($action === 'report_damage') {
             $deviceLabel = trim((string) ($body['device'] ?? 'Thiết bị'));
+            // Giao diện gửi dạng "Tên thiết bị (MÃ)"; ưu tiên trường maThietBi nếu có.
+            $deviceCode = trim((string) ($body['maThietBi'] ?? ''));
+            if ($deviceCode === '' && preg_match('/\(([^()]+)\)\s*$/u', $deviceLabel, $m)) {
+                $deviceCode = trim($m[1]);
+            }
             $notifTitle = 'Báo hỏng thiết bị: ' . $deviceLabel;
             $notifBody = '[' . $reporter . '] ' . $desc;
-            if (!empty($conn) && function_exists('sqlsrv_query')) {
-                @sqlsrv_query(
-                    $conn,
-                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'damage', ?, ?, 'admin_bao_cao.php', GETDATE(), 0)",
-                    [$notifTitle, $notifBody]
-                );
-            }
+            seb_insert_admin_report($conn, 'damage', $notifTitle, $notifBody, $reporter, $deviceCode);
             $logLine = date('Y-m-d H:i:s') . " | DAMAGE | {$reporter} | {$deviceLabel} | {$desc}\n";
             @file_put_contents(dirname(__DIR__) . '/logs/damage_reports.log', $logLine, FILE_APPEND);
             seb_json_response(['ok' => true, 'message' => 'Đã gửi báo hỏng thiết bị tới quản trị viên!']);
@@ -736,13 +738,7 @@ switch ($action) {
             $bugTitle = trim((string) ($body['title'] ?? 'Phản hồi lỗi'));
             $notifTitle = 'Báo lỗi: ' . $bugTitle;
             $notifBody = '[' . $reporter . ' @ ' . $page . '] ' . $desc;
-            if (!empty($conn) && function_exists('sqlsrv_query')) {
-                @sqlsrv_query(
-                    $conn,
-                    "INSERT INTO AdminNotifications (Type, Title, Message, Link, CreatedAt, IsRead) VALUES (N'bug', ?, ?, 'admin_bao_cao.php', GETDATE(), 0)",
-                    [$notifTitle, $notifBody]
-                );
-            }
+            seb_insert_admin_report($conn, 'bug', $notifTitle, $notifBody, $reporter, null);
             $logLine = date('Y-m-d H:i:s') . " | BUG | {$reporter} | {$page} | {$bugTitle} | {$desc}\n";
             @file_put_contents(dirname(__DIR__) . '/logs/bug_reports.log', $logLine, FILE_APPEND);
             seb_json_response(['ok' => true, 'message' => 'Cảm ơn bạn! Phản hồi lỗi đã được gửi thành công.']);

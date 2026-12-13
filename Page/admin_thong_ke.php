@@ -24,7 +24,9 @@ if ($deviceStmt) {
         $totalDevices += $qty;
         
         $status = mb_strtolower(trim((string)($item['TinhTrang'] ?? '')), 'UTF-8');
-        if (strpos($status, 'hỏng') !== false || strpos($status, 'hong') !== false || strpos($status, 'broken') !== false) {
+        // "Hết" là nhãn trang quản trị dùng cho thiết bị hỏng / không cho mượn (Hỏng được quy về Hết khi lưu)
+        if (strpos($status, 'hỏng') !== false || strpos($status, 'hong') !== false || strpos($status, 'broken') !== false
+            || $status === 'hết' || $status === 'het' || strpos($status, 'hết hàng') !== false) {
             $healthStats['broken'] += $qty;
         } elseif (strpos($status, 'bảo trì') !== false || strpos($status, 'bao tri') !== false || strpos($status, 'unavailable') !== false) {
             $healthStats['maintenance'] += $qty;
@@ -34,6 +36,13 @@ if ($deviceStmt) {
     }
 }
 
+// Thiết bị đang ở ngoài kho: phiếu thường đang mượn + phiếu cố định đã giao giáo viên.
+// Kho.SoLuong chỉ là số còn trong kho nên phải cộng phần này để tổng thiết bị đủ khi kiểm kê.
+$outOfStock = seb_sum_out_of_stock($conn);
+$borrowedOutDevices = (int) $outOfStock['normal'];
+$fixedDevices = (int) $outOfStock['fixed'];
+$totalDevices += $borrowedOutDevices + $fixedDevices;
+
 $totalUsers = 0;
 $userSql = "SELECT COUNT(*) AS Total FROM TaiKhoan";
 $userStmt = sqlsrv_query($conn, $userSql);
@@ -42,9 +51,16 @@ if ($userStmt && $row = sqlsrv_fetch_array($userStmt, SQLSRV_FETCH_ASSOC)) {
 }
 
 // Prepare table info for borrows
-$borrowStatusInfo = seb_resolve_phieu_muon_status_column($conn);
+// Ưu tiên cột chữ TinhTrangMuon (schema thực tế), sau đó cột số; chỉ dùng bảng Borrows cũ khi PhieuMuon không có cột trạng thái.
+$borrowStatusInfo = seb_resolve_phieu_muon_text_status_column($conn);
+if (empty($borrowStatusInfo['ok'])) {
+    $borrowStatusInfo = seb_resolve_phieu_muon_status_column($conn);
+}
 $borrowStatusColumn = !empty($borrowStatusInfo['ok']) ? ('[' . str_replace(']', ']]', $borrowStatusInfo['column']) . ']') : 'TrangThai';
 $tableName = !empty($borrowStatusInfo['ok']) ? 'PhieuMuon' : 'Borrows';
+// Phiếu cố định (admin giao dài hạn) không tính vào số liệu mượn – trả
+$normalWhere = $tableName === 'PhieuMuon' ? (' WHERE ' . seb_sql_loai_phieu_filter($conn, false)) : '';
+$normalWherePm = $tableName === 'PhieuMuon' ? (' WHERE ' . seb_sql_loai_phieu_filter($conn, false, 'pm')) : '';
 
 // 2. Fetch Borrow Stats
 $borrowStats = [
@@ -53,38 +69,47 @@ $borrowStats = [
     'rejected' => 0,
     'returned' => 0
 ];
-$borrowSql = "SELECT {$borrowStatusColumn} AS TrangThai, COUNT(*) AS Total FROM {$tableName} GROUP BY {$borrowStatusColumn}";
+$borrowSql = "SELECT {$borrowStatusColumn} AS TrangThai, COUNT(*) AS Total FROM {$tableName}{$normalWhere} GROUP BY {$borrowStatusColumn}";
 $borrowStmt = sqlsrv_query($conn, $borrowSql);
 if ($borrowStmt) {
     while ($row = sqlsrv_fetch_array($borrowStmt, SQLSRV_FETCH_ASSOC)) {
-        $status = mb_strtolower(trim((string)$row['TrangThai']), 'UTF-8');
         $count = (int)$row['Total'];
-        if (in_array($status, ['pending', 'chờ duyệt', 'waiting', '3'])) $borrowStats['pending'] += $count;
-        elseif (in_array($status, ['approved', 'đã duyệt', 'da duyet', '1'])) $borrowStats['approved'] += $count;
-        elseif (in_array($status, ['rejected', 'từ chối', '2'])) $borrowStats['rejected'] += $count;
-        elseif (in_array($status, ['returned', 'đã trả', 'da tra', '4'])) $borrowStats['returned'] += $count;
+        $statusKey = seb_borrow_status_canonical($row['TrangThai'] ?? '');
+        if ($statusKey === '' && trim((string) ($row['TrangThai'] ?? '')) === '') {
+            $statusKey = 'pending';
+        }
+        if (isset($borrowStats[$statusKey])) $borrowStats[$statusKey] += $count;
     }
 }
 
 // 3. Top Borrowed Devices (Thiết bị mượn nhiều nhất)
+// Chỉ tính phiếu thực sự được mượn: trạng thái chuẩn "Đã duyệt" hoặc "Đã trả".
 $topDevices = [];
-$topDeviceSql = "SELECT TOP 5 TenThietBi, SUM(CAST(SoLuong AS INT)) as TotalBorrowed 
-                 FROM {$tableName} 
-                 WHERE LOWER(CAST({$borrowStatusColumn} AS NVARCHAR(50))) NOT IN (N'rejected', N'từ chối', N'2', N'pending', N'chờ duyệt', N'waiting', N'3')
-                 GROUP BY TenThietBi 
-                 ORDER BY TotalBorrowed DESC";
+$topDeviceTotals = [];
+$topDeviceSql = "SELECT TenThietBi, {$borrowStatusColumn} AS TrangThai, SUM(CAST(SoLuong AS INT)) AS TotalBorrowed
+                 FROM {$tableName}{$normalWhere}
+                 GROUP BY TenThietBi, {$borrowStatusColumn}";
 $topDeviceStmt = sqlsrv_query($conn, $topDeviceSql);
 if ($topDeviceStmt) {
     while ($row = sqlsrv_fetch_array($topDeviceStmt, SQLSRV_FETCH_ASSOC)) {
-        $topDevices[] = $row;
+        $statusKey = seb_borrow_status_canonical($row['TrangThai'] ?? '');
+        if ($statusKey !== 'approved' && $statusKey !== 'returned') {
+            continue;
+        }
+        $name = (string) ($row['TenThietBi'] ?? '');
+        $topDeviceTotals[$name] = ($topDeviceTotals[$name] ?? 0) + (int) ($row['TotalBorrowed'] ?? 0);
     }
+}
+arsort($topDeviceTotals);
+foreach (array_slice($topDeviceTotals, 0, 5, true) as $name => $total) {
+    $topDevices[] = ['TenThietBi' => $name, 'TotalBorrowed' => $total];
 }
 
 // 4. Top Active Users (Người mượn tích cực)
 $topUsers = [];
 $topUserSql = "SELECT TOP 5 pm.TaiKhoan, tk.HoVaTen, COUNT(pm.SoPhieuMuon) as TotalRequests
                FROM {$tableName} pm
-               LEFT JOIN TaiKhoan tk ON pm.TaiKhoan = tk.TaiKhoan
+               LEFT JOIN TaiKhoan tk ON pm.TaiKhoan = tk.TaiKhoan{$normalWherePm}
                GROUP BY pm.TaiKhoan, tk.HoVaTen
                ORDER BY TotalRequests DESC";
 $topUserStmt = sqlsrv_query($conn, $topUserSql);
@@ -101,7 +126,8 @@ if ($topUserStmt) {
 $chartLabels = [];
 $chartData = [];
 $viewSql = "SELECT CONVERT(date, NgayMuon) AS Ngay, COUNT(*) AS SoPhieu 
-            FROM PhieuMuon 
+            FROM PhieuMuon
+            WHERE " . seb_sql_loai_phieu_filter($conn, false) . "
             GROUP BY CONVERT(date, NgayMuon)";
 $viewStmt = sqlsrv_query($conn, $viewSql);
 $tempViews = [];
@@ -127,8 +153,10 @@ if ($exportType !== '') {
             [
                 [1, 'Sẵn sàng sử dụng', (int) $healthStats['ready'], $totalDevices > 0 ? round($healthStats['ready'] * 100 / $totalDevices, 1) . '%' : '0%'],
                 [2, 'Đang bảo trì', (int) $healthStats['maintenance'], $totalDevices > 0 ? round($healthStats['maintenance'] * 100 / $totalDevices, 1) . '%' : '0%'],
-                [3, 'Hỏng / Cần sửa chữa', (int) $healthStats['broken'], $totalDevices > 0 ? round($healthStats['broken'] * 100 / $totalDevices, 1) . '%' : '0%'],
-                ['', 'TỔNG THIẾT BỊ TRONG KHO', (int) $totalDevices, '100%'],
+                [3, 'Hỏng / Hết (không cho mượn)', (int) $healthStats['broken'], $totalDevices > 0 ? round($healthStats['broken'] * 100 / $totalDevices, 1) . '%' : '0%'],
+                [4, 'Đang cho mượn', $borrowedOutDevices, $totalDevices > 0 ? round($borrowedOutDevices * 100 / $totalDevices, 1) . '%' : '0%'],
+                [5, 'Giao cố định cho giáo viên', $fixedDevices, $totalDevices > 0 ? round($fixedDevices * 100 / $totalDevices, 1) . '%' : '0%'],
+                ['', 'TỔNG THIẾT BỊ', (int) $totalDevices, '100%'],
             ],
             [10, 36, 16, 16]
         );
@@ -166,14 +194,15 @@ if ($exportType !== '') {
             ['STT', 'Nhóm báo cáo', 'Chỉ tiêu', 'Giá trị'],
             [
                 [1, 'Tổng quan', 'Tổng số tài khoản người dùng', (int) $totalUsers],
-                [2, 'Tổng quan', 'Tổng số thiết bị trong kho', (int) $totalDevices],
+                [2, 'Tổng quan', 'Tổng số thiết bị (gồm cả đang mượn và giao cố định)', (int) $totalDevices],
                 [3, 'Tình trạng kho', 'Thiết bị sẵn sàng sử dụng', (int) $healthStats['ready']],
                 [4, 'Tình trạng kho', 'Thiết bị đang bảo trì', (int) $healthStats['maintenance']],
-                [5, 'Tình trạng kho', 'Thiết bị hỏng / cần sửa', (int) $healthStats['broken']],
-                [6, 'Phiếu mượn', 'Phiếu đang chờ duyệt', (int) $borrowStats['pending']],
-                [7, 'Phiếu mượn', 'Phiếu đang mượn (đã duyệt)', (int) $borrowStats['approved']],
-                [8, 'Phiếu mượn', 'Phiếu đã trả', (int) $borrowStats['returned']],
-                [9, 'Phiếu mượn', 'Phiếu bị từ chối', (int) $borrowStats['rejected']],
+                [5, 'Tình trạng kho', 'Thiết bị hỏng / hết (không cho mượn)', (int) $healthStats['broken']],
+                [6, 'Tình trạng kho', 'Thiết bị giao cố định cho giáo viên', $fixedDevices],
+                [7, 'Phiếu mượn', 'Phiếu đang chờ duyệt', (int) $borrowStats['pending']],
+                [8, 'Phiếu mượn', 'Phiếu đang mượn (đã duyệt)', (int) $borrowStats['approved']],
+                [9, 'Phiếu mượn', 'Phiếu đã trả', (int) $borrowStats['returned']],
+                [10, 'Phiếu mượn', 'Phiếu bị từ chối', (int) $borrowStats['rejected']],
             ],
             [10, 24, 38, 16]
         );
@@ -222,7 +251,7 @@ admin_render_page_intro(
     <article class="admin-card admin-stat">
         <p class="admin-stat-label">Tổng thiết bị</p>
         <p class="admin-stat-value"><?php echo $totalDevices; ?></p>
-        <p class="admin-stat-desc">Số lượng thiết bị trong kho</p>
+        <p class="admin-stat-desc">Gồm <?php echo $fixedDevices; ?> thiết bị giao cố định 🚩</p>
     </article>
     <article class="admin-card admin-stat">
         <p class="admin-stat-label">Yêu cầu chờ duyệt</p>

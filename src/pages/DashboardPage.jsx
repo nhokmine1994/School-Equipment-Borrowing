@@ -28,7 +28,7 @@ const highlightBlocks = [
 ];
 
 const statCards = [
-  { label: 'Tổng thiết bị', key: 'total_devices', icon: 'fas fa-boxes-stacked', color: '#0284c7', bg: '#e0f2fe', link: '/devices', desc: 'Quản lý trong kho' },
+  { label: 'Tổng thiết bị', key: 'total_devices', icon: 'fas fa-boxes-stacked', color: '#0284c7', bg: '#e0f2fe', link: '/devices', desc: 'Gồm cả thiết bị giao cố định' },
   { label: 'Sẵn sàng', key: 'ready_devices', icon: 'fas fa-circle-check', color: '#059669', bg: '#d1fae5', link: '/devices', desc: 'Có thể mượn ngay' },
   { label: 'Đang cho mượn', key: 'borrowed_devices', icon: 'fas fa-hand-holding', color: '#d97706', bg: '#fef3c7', link: '/borrow', desc: 'Đang được sử dụng' },
   { label: 'Chờ phê duyệt', key: 'pending_requests', icon: 'fas fa-hourglass-half', color: '#7c3aed', bg: '#ede9fe', link: '/borrow', desc: 'Phiếu cần xử lý' },

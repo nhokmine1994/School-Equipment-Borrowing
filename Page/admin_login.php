@@ -1,6 +1,7 @@
 <?php
 session_start();
 include '../connect.php';
+require_once __DIR__ . '/../components/password_helper.php';
 
 if (!function_exists('seb_admin_connection_message')) {
   function seb_admin_connection_message()
@@ -79,13 +80,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if ($stmt && sqlsrv_execute($stmt)) {
         $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
         if ($row) {
-          $storedPassword = trim((string) ($row['MatKhau'] ?? ''));
-          $isAuthenticated = false;
-          if ($storedPassword !== '' && password_verify($password, $storedPassword)) {
-            $isAuthenticated = true;
-          } elseif ($storedPassword !== '' && $storedPassword === $password) {
-            $isAuthenticated = true;
-          }
+          // bcrypt; mật khẩu thô cũ (nếu còn) được băm lại ngay khi đăng nhập đúng.
+          $isAuthenticated = seb_password_check_and_upgrade($conn, (string) $row['TaiKhoan'], $password, $row['MatKhau'] ?? '');
 
           if ($isAuthenticated) {
             // Resolve display name from available columns

@@ -100,6 +100,7 @@ $borrowSql = "SELECT TOP 100
         {$borrowStatusColumn} AS TrangThai,
         CAST(NULL AS nvarchar(255)) AS GhiChu
     FROM PhieuMuon pm
+    WHERE " . seb_sql_loai_phieu_filter($conn, false, 'pm') . "
     ORDER BY pm.NgayMuon DESC";
 $borrowStmt = sqlsrv_query($conn, $borrowSql);
 if ($borrowStmt) {
@@ -127,6 +128,9 @@ foreach ($devices as $item) {
     $maintenanceDevices += $qty;
   }
 }
+// Tổng thiết bị = còn trong kho + đang mượn + giao cố định (Kho.SoLuong chỉ là số còn trong kho)
+$outOfStock = seb_sum_out_of_stock($conn);
+$totalDevices += (int) $outOfStock['normal'] + (int) $outOfStock['fixed'];
 $overdueBorrows = array_values(array_filter($borrows, function ($item) use ($now) {
     if (($item['NgayTraThucTe'] ?? null) !== null) {
         return false;

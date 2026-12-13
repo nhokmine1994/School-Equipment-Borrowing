@@ -1,5 +1,6 @@
 <?php
 include '../connect.php';
+require_once __DIR__ . '/../components/password_helper.php';
 require_once 'admin_auth.php';
 require_admin();
 seb_require_admin_connection($conn, 'Quản lý người dùng');
@@ -28,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $message = 'Vui lòng nhập username và password.';
                 $messageType = 'danger';
             } else {
-                $hash = password_hash($password, PASSWORD_DEFAULT);
+                $hash = seb_password_hash($password);
                 $sql = "INSERT INTO TaiKhoan (TaiKhoan, MatKhau, LoaiTaiKhoan, HoVaTen, SoDienThoai, Email, BoMon) VALUES (?, ?, ?, ?, ?, ?, ?)";
                 $params = array(&$username, &$hash, &$role, &$fullname, &$phone, &$email, &$boMon);
                 $stmt = sqlsrv_prepare($conn, $sql, $params);
@@ -56,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $messageType = 'danger';
             } else {
                 if ($password !== '') {
-                    $hash = password_hash($password, PASSWORD_DEFAULT);
+                    $hash = seb_password_hash($password);
                     $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ?, MatKhau = ? WHERE TaiKhoan = ?";
                     $params = array(&$role, &$fullname, &$phone, &$email, &$boMon, &$hash, &$username);
                 } else {
@@ -90,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Exception $e) {
               $temp = substr(md5(uniqid('', true)), 0, 8);
             }
-            $hash = password_hash($temp, PASSWORD_DEFAULT);
+            $hash = seb_password_hash($temp);
             $sql = "UPDATE TaiKhoan SET MatKhau = ? WHERE TaiKhoan = ?";
             $params = array(&$hash, &$username);
             $stmt = sqlsrv_prepare($conn, $sql, $params);

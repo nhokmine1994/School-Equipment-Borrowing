@@ -14,7 +14,9 @@ $loaiHopsLe = ['Bổ sung', 'Sửa chữa', 'Cập nhật', 'Bảo trì'];
 
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
 
-// === Lấy nội dung + TẤT CẢ hình ảnh từ link URL bài báo ===
+// === Lấy THÔNG TIN TRÍCH DẪN từ link URL bài báo ===
+// Tôn trọng bản quyền: chỉ lấy tiêu đề, đoạn tóm tắt ngắn và đường dẫn về bài gốc.
+// Không sao chép toàn văn và không lấy hình ảnh của bài báo.
 if ($action === 'fetch_url') {
     header('Content-Type: application/json; charset=UTF-8');
     $url = trim((string) ($_GET['url'] ?? $_POST['url'] ?? ''));
@@ -32,7 +34,7 @@ if ($action === 'fetch_url') {
             CURLOPT_MAXREDIRS => 5,
             CURLOPT_TIMEOUT => 12,
             CURLOPT_ENCODING => '', // Tự động giải nén gzip / deflate / br
-            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYPEER => false, // TODO: bật true sau khi cấu hình curl.cainfo trong php.ini
             CURLOPT_SSL_VERIFYHOST => false,
             CURLOPT_HTTPHEADER => [
                 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -106,89 +108,61 @@ if ($action === 'fetch_url') {
         }
     }
 
-    $images = [];
-    $seenImages = [];
-    $addImage = function ($rawSrc) use (&$images, &$seenImages, $resolveUrl) {
-        $abs = $resolveUrl($rawSrc);
-        if ($abs === '' || isset($seenImages[$abs])) {
-            return;
-        }
-        $lower = strtolower($abs);
-        if (
-            strpos($lower, '.svg') !== false ||
-            strpos($lower, 'favicon') !== false ||
-            strpos($lower, 'logo') !== false ||
-            strpos($lower, 'icon') !== false ||
-            strpos($lower, 'avatar') !== false ||
-            strpos($lower, 'pixel') !== false ||
-            strpos($lower, '1x1') !== false
-        ) {
-            return;
-        }
-        $seenImages[$abs] = true;
-        $images[] = $abs;
-    };
-
-    // 1. Lấy tất cả og:image
-    $ogImgs = $xpath->query('//meta[@property="og:image"]/@content');
-    if ($ogImgs) {
-        foreach ($ogImgs as $node) {
-            $addImage($node->nodeValue);
-        }
-    }
-
-    // 2. Lấy toàn bộ ảnh trong bài viết (ưu tiên <article>, <main>, sau đó toàn trang)
-    $imgNodes = $xpath->query('//article//img | //main//img | //*[contains(@class,"content") or contains(@class,"detail") or contains(@class,"article") or contains(@class,"post")]//img');
-    if (!$imgNodes || $imgNodes->length === 0) {
-        $imgNodes = $xpath->query('//img');
-    }
-    if ($imgNodes) {
-        foreach ($imgNodes as $img) {
-            /** @var DOMElement $img */
-            $w = (int) $img->getAttribute('width');
-            $h = (int) $img->getAttribute('height');
-            if (($w > 0 && $w < 80) || ($h > 0 && $h < 80)) {
-                continue;
-            }
-            $candidates = [
-                $img->getAttribute('data-original'),
-                $img->getAttribute('data-src'),
-                $img->getAttribute('data-lazy-src'),
-                $img->getAttribute('src'),
-            ];
-            foreach ($candidates as $cand) {
-                if (trim($cand) !== '') {
-                    $addImage($cand);
-                    break;
-                }
-            }
-            if (count($images) >= 15) {
+    // Tóm tắt: ưu tiên mô tả do chính trang báo công bố (og:description / meta description),
+    // nếu không có thì lấy đoạn văn đầu tiên và cắt ngắn.
+    $summary = '';
+    foreach (['//meta[@property="og:description"]/@content', '//meta[@name="description"]/@content'] as $q) {
+        $nodes = $xpath->query($q);
+        if ($nodes && $nodes->length > 0) {
+            $summary = trim(preg_replace('/\s+/u', ' ', (string) $nodes->item(0)->nodeValue));
+            if ($summary !== '') {
                 break;
             }
         }
     }
-
-    // 3. Lấy các đoạn văn bản chính
-    $paragraphs = [];
-    $pNodes = $xpath->query('//article//p | //main//p | //p');
-    if ($pNodes) {
-        foreach ($pNodes as $p) {
-            $text = trim(preg_replace('/\s+/u', ' ', (string) $p->textContent));
-            if (mb_strlen($text, 'UTF-8') >= 35) {
-                $paragraphs[] = $text;
-                if (count($paragraphs) >= 6) {
+    if ($summary === '') {
+        $pNodes = $xpath->query('//article//p | //main//p | //p');
+        if ($pNodes) {
+            foreach ($pNodes as $p) {
+                $text = trim(preg_replace('/\s+/u', ' ', (string) $p->textContent));
+                if (mb_strlen($text, 'UTF-8') >= 35) {
+                    $summary = $text;
                     break;
                 }
             }
         }
     }
+    $maxSummary = 300;
+    if (mb_strlen($summary, 'UTF-8') > $maxSummary) {
+        $summary = rtrim(mb_substr($summary, 0, $maxSummary, 'UTF-8')) . '…';
+    }
 
-    $content = ($title !== '' ? $title . "\n\n" : '') . implode("\n\n", $paragraphs);
+    $siteName = '';
+    $siteNodes = $xpath->query('//meta[@property="og:site_name"]/@content');
+    if ($siteNodes && $siteNodes->length > 0) {
+        $siteName = trim((string) $siteNodes->item(0)->nodeValue);
+    }
+    if ($siteName === '') {
+        $siteName = preg_replace('/^www\./i', '', $host);
+    }
+
+    $parts = [];
+    if ($title !== '') {
+        $parts[] = $title;
+    }
+    if ($summary !== '') {
+        $parts[] = $summary;
+    }
+    $parts[] = 'Nguồn: ' . $siteName . ' – Đọc toàn bộ bài viết tại: ' . $url;
+
     echo json_encode([
         'ok' => true,
         'title' => $title,
-        'content' => trim($content),
-        'images' => $images,
+        'summary' => $summary,
+        'source' => $siteName,
+        'sourceUrl' => $url,
+        'content' => implode("\n\n", $parts),
+        'images' => [],
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -327,12 +301,13 @@ admin_render_page_intro(
           <input class="admin-input" value="<?php echo htmlspecialchars($username); ?>" disabled>
         </div>
         <div class="admin-field admin-col-12" style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:12px;">
-          <label for="news_source_url"><i class="fas fa-link" style="color:#0d8abc;"></i> Lấy bài viết &amp; toàn bộ hình ảnh từ link URL</label>
+          <label for="news_source_url"><i class="fas fa-link" style="color:#0d8abc;"></i> Trích dẫn bài viết từ link URL (tiêu đề, tóm tắt, nguồn)</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-            <input class="admin-input" type="url" id="news_source_url" placeholder="Dán link bài viết (https://...) để tự động lấy nội dung và nhiều ảnh" style="flex:1;min-width:240px;">
-            <button type="button" class="admin-btn admin-btn-primary" id="btnFetchNewsUrl"><i class="fas fa-cloud-download-alt"></i> Lấy nội dung &amp; ảnh</button>
+            <input class="admin-input" type="url" id="news_source_url" placeholder="Dán link bài viết (https://...) để lấy tiêu đề, tóm tắt và đường dẫn bài gốc" style="flex:1;min-width:240px;">
+            <button type="button" class="admin-btn admin-btn-primary" id="btnFetchNewsUrl"><i class="fas fa-cloud-download-alt"></i> Lấy trích dẫn</button>
           </div>
           <div id="urlFetchStatus" style="font-size:12.5px;margin-top:6px;color:#475569;"></div>
+          <div style="font-size:12px;margin-top:4px;color:#64748b;"><i class="fas fa-copyright"></i> Để tôn trọng bản quyền, hệ thống không sao chép toàn văn và hình ảnh của bài báo; chỉ dẫn link về bài gốc.</div>
           <div id="urlImagesPreview" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:10px;"></div>
         </div>
         <div class="admin-field admin-col-12">
@@ -340,7 +315,7 @@ admin_render_page_intro(
           <textarea class="admin-input admin-textarea" name="noi_dung" id="noi_dung" style="min-height: 120px;" placeholder="Nhập nội dung tin tức. Xuống dòng để tạo đoạn..." required></textarea>
         </div>
         <div class="admin-field admin-col-12">
-          <label for="extra_images">Link ảnh bổ sung (mỗi dòng 1 URL, tùy chọn)</label>
+          <label for="extra_images">Link ảnh bổ sung (mỗi dòng 1 URL, tùy chọn – chỉ dùng ảnh của trường hoặc ảnh được phép sử dụng)</label>
           <textarea class="admin-input" name="extra_images" id="extra_images" style="min-height: 60px;" placeholder="https://example.com/anh-1.jpg&#10;https://example.com/anh-2.jpg"></textarea>
         </div>
       </div>
@@ -417,7 +392,7 @@ admin_render_page_intro(
       statusEl.style.color = '#dc2626';
       return;
     }
-    statusEl.textContent = 'Đang trích xuất nội dung và toàn bộ hình ảnh...';
+    statusEl.textContent = 'Đang lấy tiêu đề và tóm tắt...';
     statusEl.style.color = '#0369a1';
     previewEl.innerHTML = '';
     btn.disabled = true;
@@ -434,7 +409,7 @@ admin_render_page_intro(
         contentEl.value = data.content;
       }
       const imgs = Array.isArray(data.images) ? data.images : [];
-      statusEl.textContent = 'Đã lấy thành công! Tìm thấy ' + imgs.length + ' hình ảnh (bỏ tick ảnh không muốn hiển thị).';
+      statusEl.textContent = 'Đã lấy tiêu đề, tóm tắt và đường dẫn bài gốc. Bạn có thể chỉnh sửa trước khi đăng.';
       statusEl.style.color = '#15803d';
 
       imgs.forEach(function (imgUrl, idx) {
