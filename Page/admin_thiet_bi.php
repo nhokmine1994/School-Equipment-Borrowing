@@ -109,7 +109,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'download_template') {
 }
 
 // === 2. Xử lý các thao tác trên bảng Xem trước (Xóa 1 dòng / Hủy / Xác nhận lưu) ===
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array($_POST['action'], ['import_remove_item', 'import_cancel', 'import_confirm'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array($_POST['action'], ['import_remove_item', 'import_remove_items', 'import_cancel', 'import_confirm'], true)) {
   if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
     $message = 'CSRF token không hợp lệ. Vui lòng thử lại.';
     $messageType = 'danger';
@@ -125,6 +125,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
         array_splice($_SESSION['excel_import_preview'], $rmIdx, 1);
         $message = 'Đã xóa 1 thiết bị khỏi danh sách xem trước.';
       }
+      $scrollToExcelSection = true;
+    } elseif ($act === 'import_remove_items') {
+      // Xóa nhiều dòng khỏi bảng xem trước (xóa từ chỉ số lớn xuống nhỏ để không lệch vị trí)
+      $idxs = array_unique(array_map('intval', (array) ($_POST['item_indexes'] ?? [])));
+      rsort($idxs);
+      $removed = 0;
+      foreach ($idxs as $rmIdx) {
+        if (isset($_SESSION['excel_import_preview'][$rmIdx])) {
+          array_splice($_SESSION['excel_import_preview'], $rmIdx, 1);
+          $removed++;
+        }
+      }
+      $message = $removed > 0 ? "Đã xóa {$removed} thiết bị khỏi danh sách xem trước." : 'Chưa chọn thiết bị nào để xóa.';
+      $messageType = $removed > 0 ? 'success' : 'danger';
       $scrollToExcelSection = true;
     } elseif ($act === 'import_confirm') {
       $previewItems = $_SESSION['excel_import_preview'] ?? [];
@@ -506,6 +520,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
         }
         
+        if ($action === 'bulk_delete' || $action === 'bulk_disable') {
+          $items = array_values(array_filter(array_map('trim', (array) ($_POST['items'] ?? []))));
+          $done = 0;
+          $hasHistory = [];
+          $failed = [];
+          foreach ($items as $item) {
+            // value = "ID::MaThietBi"
+            $parts = explode('::', $item, 2);
+            $bId = trim((string) ($parts[0] ?? ''));
+            $bMa = trim((string) ($parts[1] ?? ''));
+            $whereColumn = $bId !== '' ? 'ID' : 'MaThietBi';
+            $whereValue = $bId !== '' ? $bId : $bMa;
+            if ($whereValue === '') {
+              continue;
+            }
+            if ($action === 'bulk_disable') {
+              $u = sqlsrv_query($conn, "UPDATE Kho SET IDActive = 1 WHERE [{$whereColumn}] = ?", [$whereValue]);
+              if ($u !== false) { $done++; } else { $failed[] = $bMa ?: $whereValue; }
+              continue;
+            }
+            // Thiết bị đã có phiếu mượn thì KHÔNG xóa (giữ lịch sử mượn trả) → đề nghị vô hiệu hóa
+            if ($bMa !== '') {
+              $h = sqlsrv_query($conn, 'SELECT TOP 1 1 AS x FROM PhieuMuon WHERE MaThietBi = ?', [$bMa]);
+              if ($h && sqlsrv_fetch_array($h, SQLSRV_FETCH_ASSOC)) {
+                $hasHistory[] = $bMa;
+                continue;
+              }
+            }
+            if (sqlsrv_begin_transaction($conn) === false) {
+              $failed[] = $bMa ?: $whereValue;
+              continue;
+            }
+            // Bỏ thiết bị khỏi kho yêu thích của giáo viên trước, rồi xóa khỏi Kho
+            if ($bMa !== '') {
+              @sqlsrv_query($conn, 'DELETE FROM KhoCaNhan WHERE MaThietBi = ?', [$bMa]);
+            }
+            $d = sqlsrv_query($conn, "DELETE FROM Kho WHERE [{$whereColumn}] = ?", [$whereValue]);
+            if ($d !== false && sqlsrv_rows_affected($d) > 0 && sqlsrv_commit($conn) !== false) {
+              $done++;
+            } else {
+              sqlsrv_rollback($conn);
+              $failed[] = $bMa ?: $whereValue;
+            }
+          }
+          if ($action === 'bulk_disable') {
+            $message = "Đã vô hiệu hóa {$done} thiết bị (ẩn khỏi kho của giáo viên, vẫn giữ lịch sử).";
+          } else {
+            $message = "Đã xóa {$done} thiết bị.";
+            if (!empty($hasHistory)) {
+              $message .= ' Không xóa ' . count($hasHistory) . ' thiết bị đã có lịch sử mượn (' . implode(', ', array_slice($hasHistory, 0, 10)) . (count($hasHistory) > 10 ? '…' : '') . '): hãy dùng "Vô hiệu hóa" cho các thiết bị này.';
+            }
+          }
+          if (!empty($failed)) {
+            $message .= ' Lỗi: ' . implode(', ', array_slice($failed, 0, 10)) . '.';
+          }
+          $messageType = ($done > 0 && empty($failed)) ? 'success' : ($done > 0 ? 'success' : 'danger');
+          if ($done > 0) {
+            add_admin_notification($conn, 'device', $action === 'bulk_disable' ? 'Vô hiệu hóa nhiều thiết bị' : 'Xóa nhiều thiết bị', ($action === 'bulk_disable' ? 'Đã vô hiệu hóa ' : 'Đã xóa ') . $done . ' thiết bị.', 'admin_thiet_bi.php');
+          }
+        }
+
         if ($action === 'toggle_active') {
           $id = trim($_POST['id'] ?? '');
           $ma = trim($_POST['ma'] ?? '');
@@ -744,6 +819,17 @@ admin_render_page_intro(
         <?php if (empty($devices)): ?>
           <div class="admin-empty">Chưa có dữ liệu thiết bị.</div>
         <?php else: ?>
+          <form method="post" id="deviceBulkForm" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;color:#334155;">
+              <input type="checkbox" id="deviceCheckAll"> Chọn tất cả (đang hiển thị)
+            </label>
+            <span style="color:#64748b;">Đã chọn: <strong class="bulk-count">0</strong></span>
+            <button type="submit" name="action" value="bulk_disable" class="admin-btn admin-btn-soft bulk-btn" disabled
+              onclick="return confirmBulk(this.form, '.device-bulk-cb', 'Vô hiệu hóa {n} thiết bị đã chọn? Thiết bị sẽ bị ẩn khỏi kho của giáo viên nhưng vẫn giữ lịch sử.');"><i class="fas fa-eye-slash"></i> Vô hiệu hóa</button>
+            <button type="submit" name="action" value="bulk_delete" class="admin-btn admin-btn-danger bulk-btn" disabled
+              onclick="return confirmBulk(this.form, '.device-bulk-cb', 'XÓA VĨNH VIỄN {n} thiết bị đã chọn? Thiết bị đã có lịch sử mượn sẽ được bỏ qua.');"><i class="fas fa-trash"></i> Xóa đã chọn</button>
+          </form>
           <div class="admin-media-list">
             <?php foreach ($devices as $d):
               $rowId = htmlspecialchars((string) ($d['ID'] ?? $d['IDThietBi'] ?? ''));
@@ -782,7 +868,12 @@ admin_render_page_intro(
                 <?php endif; ?>
               </div>
               <div class="admin-device-body">
-                <h3 class="admin-device-title"><?php echo $ten; ?></h3>
+                <h3 class="admin-device-title" style="display:flex;align-items:flex-start;gap:8px;">
+                  <input type="checkbox" class="device-bulk-cb" name="items[]" form="deviceBulkForm"
+                    value="<?php echo htmlspecialchars((string) ($d['ID'] ?? $d['IDThietBi'] ?? '') . '::' . (string) ($d['MaThietBi'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+                    onclick="event.stopPropagation();" style="margin-top:4px;width:16px;height:16px;flex:0 0 auto;cursor:pointer;" title="Chọn thiết bị này">
+                  <span><?php echo $ten; ?></span>
+                </h3>
                 <p class="admin-device-meta">Mã: <?php echo $ma; ?> | Số lượng: <?php echo $sl; ?></p>
                 <p class="admin-device-meta">Danh mục: <?php echo $categoryName; ?></p>
                 <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
@@ -912,6 +1003,11 @@ admin_render_page_intro(
                   <input type="hidden" name="action" value="import_confirm">
                   <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-check"></i> Xác nhận nhập vào kho</button>
                 </form>
+                <form method="POST" id="previewBulkForm" style="margin:0;" onsubmit="return confirmBulk(this, '.preview-bulk-cb', 'Xóa {n} mục đã chọn khỏi danh sách xem trước?');">
+                  <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
+                  <input type="hidden" name="action" value="import_remove_items">
+                  <button type="submit" class="admin-btn admin-btn-soft" id="previewBulkBtn" disabled><i class="fas fa-trash"></i> Xóa mục đã chọn (<span class="bulk-count">0</span>)</button>
+                </form>
                 <form method="POST" style="margin:0;" onsubmit="return confirm('Hủy bỏ toàn bộ danh sách xem trước này?');">
                   <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                   <input type="hidden" name="action" value="import_cancel">
@@ -924,6 +1020,7 @@ admin_render_page_intro(
               <table class="admin-table">
                 <thead>
                   <tr>
+                    <th style="width:36px;text-align:center;"><input type="checkbox" id="previewCheckAll" title="Chọn tất cả"></th>
                     <th style="width:48px;">STT</th>
                     <th style="width:72px;">Ảnh</th>
                     <th>Tên thiết bị</th>
@@ -937,6 +1034,7 @@ admin_render_page_intro(
                 <tbody>
                   <?php foreach ($excelPreview as $pIdx => $pItem): ?>
                     <tr>
+                      <td style="text-align:center;"><input type="checkbox" class="preview-bulk-cb" name="item_indexes[]" value="<?php echo (int) $pIdx; ?>" form="previewBulkForm"></td>
                       <td><?php echo $pIdx + 1; ?></td>
                       <td>
                         <?php if (!empty($pItem['hinhAnh'])): ?>
@@ -1354,6 +1452,55 @@ admin_render_page_intro(
         }
       });
     }
+
+    // ===== Chọn nhiều để xóa / vô hiệu hóa (danh sách thiết bị + bảng xem trước Excel) =====
+    function confirmBulk(form, selector, text) {
+      const n = document.querySelectorAll(selector + ':checked').length;
+      if (n === 0) { alert('Chưa chọn mục nào.'); return false; }
+      return confirm(text.replace('{n}', n));
+    }
+    window.confirmBulk = confirmBulk;
+    function setupBulk(checkAllId, selector, formId, onlyVisible) {
+      const all = document.getElementById(checkAllId);
+      const form = document.getElementById(formId);
+      const boxes = () => Array.from(document.querySelectorAll(selector));
+      const isVisible = (cb) => {
+        if (!onlyVisible) return true;
+        const card = cb.closest('.admin-device-card');
+        return !card || card.style.display !== 'none';
+      };
+      const refresh = () => {
+        const checked = boxes().filter((cb) => cb.checked);
+        if (form) {
+          form.querySelectorAll('.bulk-count').forEach((el) => { el.textContent = checked.length; });
+          form.querySelectorAll('button[type="submit"]').forEach((b) => {
+            if (b.classList.contains('bulk-btn') || b.id === 'previewBulkBtn') b.disabled = checked.length === 0;
+          });
+        }
+        if (all) {
+          const vis = boxes().filter(isVisible);
+          all.checked = vis.length > 0 && vis.every((cb) => cb.checked);
+          all.indeterminate = !all.checked && vis.some((cb) => cb.checked);
+        }
+      };
+      if (all) all.addEventListener('change', () => { boxes().forEach((cb) => { cb.checked = all.checked && isVisible(cb); }); refresh(); });
+      boxes().forEach((cb) => cb.addEventListener('change', refresh));
+      refresh();
+      return refresh;
+    }
+    const refreshDeviceBulk = setupBulk('deviceCheckAll', '.device-bulk-cb', 'deviceBulkForm', true);
+    setupBulk('previewCheckAll', '.preview-bulk-cb', 'previewBulkForm', false);
+    // Khi lọc/tìm kiếm: bỏ chọn các thiết bị bị ẩn để tránh xóa nhầm thứ không nhìn thấy
+    const unselectHidden = () => setTimeout(() => {
+      document.querySelectorAll('.device-bulk-cb').forEach((cb) => {
+        const card = cb.closest('.admin-device-card');
+        if (card && card.style.display === 'none') cb.checked = false;
+      });
+      refreshDeviceBulk();
+    }, 0);
+    [deviceSearch, statusFilter, activeFilter].forEach((el) => {
+      if (el) { el.addEventListener('input', unselectHidden); el.addEventListener('change', unselectHidden); }
+    });
 
     if (deviceSearch) deviceSearch.addEventListener('input', filterDevices);
     if (statusFilter) statusFilter.addEventListener('change', filterDevices);
