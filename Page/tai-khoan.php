@@ -71,6 +71,12 @@ if(isset($_POST['login']))
     }
 
     $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
+    if (!$row) {
+        // Không khớp tên đăng nhập → thử đăng nhập bằng số điện thoại (14/12/2026)
+        require_once __DIR__ . '/../components/seb_db.php';
+        $byPhone = seb_find_login_account($conn, (string) $tk);
+        $row = is_array($byPhone) ? $byPhone : null;
+    }
     $isAuthenticated = false;
     if ($row) {
         // bcrypt; mật khẩu thô cũ (nếu còn) được băm lại ngay khi đăng nhập đúng.

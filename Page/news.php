@@ -358,7 +358,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
 
   </div><!-- /.system-container -->
 
-  <script src="../Javascript/Java.js?v=20260519_6"></script>
+  <script src="../Javascript/Java.js?v=20261214"></script>
   <script src="../Javascript/news.js"></script>
 </body>
 

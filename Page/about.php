@@ -157,7 +157,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
                   Về chúng tôi
                 </div>
                 <div class="equipment-img-box">
-                  <img src="../Images/conghau-avatar.jpg" alt="Về chúng tôi">
+                  <img src="../Images/about-team.jpg" alt="Về chúng tôi">
                 </div>
                 <div class="equipment-name">Đội ngũ phát triển</div>
                 <div class="team-contact">
@@ -204,7 +204,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
 
   </div>
 
-  <script src="../Javascript/Java.js?v=20260519_6"></script>
+  <script src="../Javascript/Java.js?v=20261214"></script>
 </body>
 
 </html>

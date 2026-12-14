@@ -281,11 +281,27 @@ export default function NewsPage() {
                       </div>
                     ) : null;
                   })()}
-                  {bodyText.trim() !== '' ? (
+                  {activeArticle.contentHtml ? (
+                    <div
+                      className="news-article-prose"
+                      style={{ fontSize: 15.5, lineHeight: 1.8, color: '#1e293b' }}
+                      dangerouslySetInnerHTML={{ __html: activeArticle.contentHtml }}
+                    />
+                  ) : bodyText.trim() !== '' ? (
                     paragraphs.map((pText, idx) => <p key={idx}>{pText}</p>)
                   ) : (
                     <p style={{ color: '#94a3b8' }}>Bài viết chưa có nội dung chi tiết.</p>
                   )}
+
+                  {activeArticle.sourceUrl ? (
+                    <div style={{ marginTop: 16, padding: '10px 14px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 13 }}>
+                      <i className="fas fa-link" style={{ color: '#0284c7', marginRight: 6 }} />
+                      Nguồn tham khảo:{' '}
+                      <a href={activeArticle.sourceUrl} target="_blank" rel="noreferrer" style={{ color: '#0369a1', wordBreak: 'break-all' }}>
+                        {activeArticle.sourceUrl}
+                      </a>
+                    </div>
+                  ) : null}
 
                   <button type="button" className="news-detail-back" onClick={() => setActiveArticle(null)}>
                     <i className="fas fa-arrow-left" /> Về danh sách tin

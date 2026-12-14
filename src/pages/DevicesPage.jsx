@@ -16,6 +16,8 @@ export default function DevicesPage() {
   const [isQrMode] = useState(() => (new URLSearchParams(window.location.search)).get('qr') === '1');
   const [category, setCategory] = useState('');
   const [subject, setSubject] = useState('');
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [subjectOpen, setSubjectOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [activeDevice, setActiveDevice] = useState(null);
@@ -24,6 +26,8 @@ export default function DevicesPage() {
   const [borrowReturn, setBorrowReturn] = useState('');
   const [popupMsg, setPopupMsg] = useState(null);
   const [qrScanOpen, setQrScanOpen] = useState(false);
+  const [qrQty, setQrQty] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const handleDecodedQr = (rawValue) => {
     const text = String(rawValue || '').trim();
@@ -82,7 +86,7 @@ export default function DevicesPage() {
       }
     });
     return () => { active = false; };
-  }, []);
+  }, [reloadKey]);
 
   const categories = useMemo(() => [...new Set(devices.map((item) => item.category).filter(Boolean))], [devices]);
   const subjects = useMemo(() => [...new Set(devices.map((item) => item.subject).filter(Boolean))], [devices]);
@@ -106,6 +110,11 @@ export default function DevicesPage() {
     })
     .sort((a, b) => Number(isUnavailable(a)) - Number(isUnavailable(b)));
   const qrMatchedDevice = isQrMode && query.trim() ? visible[0] || null : null;
+  const qrMaxQty = qrMatchedDevice ? Math.max(1, Number(qrMatchedDevice.quantity) || 1) : 1;
+  useEffect(() => {
+    // Số lượng chọn không vượt quá số còn lại (vd sau khi tải lại kho)
+    if (qrQty > qrMaxQty) setQrQty(qrMaxQty);
+  }, [qrMaxQty, qrQty]);
 
   const borrow = async (device, qty = 1, ngayMuon = '', hanTra = '') => {
     setMessage(''); setError('');
@@ -116,6 +125,9 @@ export default function DevicesPage() {
       hanTra: hanTra || undefined,
     });
     if (result.success) {
+      // Kho được trừ ngay khi gửi yêu cầu → tải lại số lượng còn lại
+      setReloadKey((k) => k + 1);
+      setQrQty(1);
       setPopupMsg({
         title: 'Đăng ký mượn thành công!',
         text: `Thiết bị "${device.name}" (SL: ${Math.max(1, Number(qty) || 1)}) của bạn đã được đăng ký. Vui lòng chờ quản trị viên phê duyệt.`,
@@ -149,7 +161,16 @@ export default function DevicesPage() {
     <LegacyPageShell title="Kho thiết bị" icon="fas fa-boxes-stacked" extraCss={['/CSS/kho.css', '/CSS/kho-pages.css']}>
       <div className="kho-app device-kho-layout">
         <aside className="sidebar">
-          <h3 className="collapsible-title">Danh mục <i className="fas fa-chevron-down toggle-icon" /></h3>
+          <h3
+            className={`collapsible-title${categoryOpen ? ' active' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-expanded={categoryOpen}
+            onClick={() => setCategoryOpen((v) => !v)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCategoryOpen((v) => !v); } }}
+          >
+            Danh mục <i className="fas fa-chevron-down toggle-icon" />
+          </h3>
           <div className="collapsible-content" id="category-filters">
             <div className="filter-group kho-filter-group">
               <label className={`kho-filter-label${!category ? ' selected' : ''}`}>
@@ -172,7 +193,16 @@ export default function DevicesPage() {
             ))}
           </div>
 
-          <h3 className="kho-subject-title collapsible-title">Môn học <i className="fas fa-chevron-down toggle-icon" /></h3>
+          <h3
+            className={`kho-subject-title collapsible-title${subjectOpen ? ' active' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-expanded={subjectOpen}
+            onClick={() => setSubjectOpen((v) => !v)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSubjectOpen((v) => !v); } }}
+          >
+            Môn học <i className="fas fa-chevron-down toggle-icon" />
+          </h3>
           <div className="collapsible-content" id="subject-filters">
             {subjects.map((item) => (
               <div className="filter-group kho-filter-group" key={item}>
@@ -196,7 +226,7 @@ export default function DevicesPage() {
             <div style={{ background: '#f0f9ff', border: '2px solid #0d8abc', borderRadius: 12, padding: 16, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
               <div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#0369a1', textTransform: 'uppercase' }}>
-                  <i className="fas fa-qrcode" style={{ marginRight: 6 }} />Quét mã QR thành công — Mượn nhanh 1 chạm
+                  <i className="fas fa-qrcode" style={{ marginRight: 6 }} />Quét mã QR thành công — Chọn số lượng rồi mượn
                 </div>
                 <h3 style={{ margin: '4px 0', color: '#0f172a' }}>{qrMatchedDevice.name} ({qrMatchedDevice.id})</h3>
                 <div style={{ fontSize: 13, color: '#475569' }}>
@@ -204,16 +234,54 @@ export default function DevicesPage() {
                   <FixedTag device={qrMatchedDevice} />
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn-borrow"
-                disabled={isUnavailable(qrMatchedDevice)}
-                onClick={() => borrow(qrMatchedDevice)}
-                style={{ padding: '10px 20px', fontSize: 14, fontWeight: 700 }}
-              >
-                <i className="fas fa-bolt" style={{ marginRight: 6 }} />
-                {isUnavailable(qrMatchedDevice) ? borrowButtonText(qrMatchedDevice) : 'Mượn ngay'}
-              </button>
+              <div className="qr-borrow-actions" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {!isUnavailable(qrMatchedDevice) ? (
+                  <div
+                    className="qr-qty-stepper"
+                    aria-label="Chọn số lượng mượn"
+                    style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid #94a3b8', borderRadius: 10, background: '#fff', overflow: 'hidden' }}
+                  >
+                    <button
+                      type="button"
+                      aria-label="Giảm số lượng"
+                      onClick={() => setQrQty((q) => Math.max(1, Number(q) - 1))}
+                      disabled={qrQty <= 1}
+                      style={{ width: 38, height: 40, border: 'none', background: '#f1f5f9', fontSize: 18, fontWeight: 700, cursor: 'pointer' }}
+                    >−</button>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={Math.max(1, Number(qrMatchedDevice.quantity) || 1)}
+                      value={qrQty}
+                      aria-label="Số lượng"
+                      onChange={(e) => {
+                        const max = Math.max(1, Number(qrMatchedDevice.quantity) || 1);
+                        const v = Math.floor(Number(e.target.value) || 1);
+                        setQrQty(Math.min(max, Math.max(1, v)));
+                      }}
+                      style={{ width: 56, height: 40, border: 'none', textAlign: 'center', fontSize: 16, fontWeight: 700 }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Tăng số lượng"
+                      onClick={() => setQrQty((q) => Math.min(Math.max(1, Number(qrMatchedDevice.quantity) || 1), Number(q) + 1))}
+                      disabled={qrQty >= Number(qrMatchedDevice.quantity)}
+                      style={{ width: 38, height: 40, border: 'none', background: '#f1f5f9', fontSize: 18, fontWeight: 700, cursor: 'pointer' }}
+                    >+</button>
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn-borrow"
+                  disabled={isUnavailable(qrMatchedDevice)}
+                  onClick={() => borrow(qrMatchedDevice, qrQty)}
+                  style={{ padding: '10px 20px', fontSize: 14, fontWeight: 700 }}
+                >
+                  <i className="fas fa-bolt" style={{ marginRight: 6 }} />
+                  {isUnavailable(qrMatchedDevice) ? borrowButtonText(qrMatchedDevice) : `Mượn ngay (${qrQty})`}
+                </button>
+              </div>
             </div>
           ) : null}
           <div className="search-bar kho-search-wrap" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -229,6 +297,7 @@ export default function DevicesPage() {
             <button
               type="button"
               className="btn-borrow"
+              data-tour="qr-btn"
               onClick={() => setQrScanOpen(true)}
               style={{ padding: '10px 16px', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >

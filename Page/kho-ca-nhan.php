@@ -129,7 +129,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
     </div>
 
     <script src="../Javascript/toast.js?v=20260522"></script>
-    <script src="../Javascript/Java.js?v=20260520"></script>
+    <script src="../Javascript/Java.js?v=20261214"></script>
     <script src="../Javascript/seb_api.js?v=20260520"></script>
     <script src="../Javascript/device_modal.js?v=20260519_2"></script>
     <script src="../Javascript/kho_thiet_bi.js?v=20260520"></script>

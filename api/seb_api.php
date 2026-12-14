@@ -108,15 +108,15 @@ switch ($action) {
         $mk = (string) ($body['password'] ?? $body['MatKhau'] ?? '');
 
         if ($tk === '' || $mk === '') {
-            seb_json_response(['ok' => false, 'error' => 'Vui lòng nhập tài khoản và mật khẩu.'], 400);
+            seb_json_response(['ok' => false, 'error' => 'Vui lòng nhập số điện thoại và mật khẩu.'], 400);
         }
 
-        $stmt = @sqlsrv_query($conn, 'SELECT * FROM TaiKhoan WHERE TaiKhoan = ?', [$tk]);
-        if ($stmt === false) {
+        // Đăng nhập bằng SĐT (tài khoản mới) hoặc tên đăng nhập cũ (vd "admin")
+        $row = seb_find_login_account($conn, $tk);
+        if ($row === false) {
             seb_json_response(['ok' => false, 'error' => 'Đăng nhập thất bại do lỗi hệ thống.'], 500);
         }
 
-        $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
         $isAuthenticated = false;
         if ($row) {
             // bcrypt; mật khẩu thô cũ (nếu còn) được băm lại ngay khi đăng nhập đúng.
@@ -124,7 +124,7 @@ switch ($action) {
         }
 
         if (!$isAuthenticated) {
-            seb_json_response(['ok' => false, 'error' => 'Sai tài khoản hoặc mật khẩu'], 401);
+            seb_json_response(['ok' => false, 'error' => 'Sai số điện thoại / tài khoản hoặc mật khẩu'], 401);
         }
 
         $roleValue = strtolower(trim((string) ($row['LoaiTaiKhoan'] ?? 'teacher')));
@@ -170,12 +170,17 @@ switch ($action) {
 
         if ($pendingReq === 0) {
             $pendingId = seb_resolve_borrow_status_id($conn, 'pending');
-            $pendingStatus = seb_resolve_phieu_muon_status_column($conn);
+            $pendingStatus = seb_resolve_phieu_muon_text_status_column($conn);
+            if (!empty($pendingStatus['ok'])) {
+                $pendingId = ['ok' => true, 'id' => seb_borrow_status_labels()['pending']];
+            } else {
+                $pendingStatus = seb_resolve_phieu_muon_status_column($conn);
+            }
             if (!empty($pendingId['ok']) && !empty($pendingStatus['ok'])) {
                 $pendStmt = @sqlsrv_query(
                     $conn,
                     'SELECT COUNT(*) AS c FROM PhieuMuon WHERE [' . str_replace(']', ']]', $pendingStatus['column']) . '] = ? AND ' . seb_sql_loai_phieu_filter($conn, false),
-                    [(int) $pendingId['id']]
+                    [$pendingId['id']]
                 );
                 if ($pendStmt && ($pendRow = sqlsrv_fetch_array($pendStmt, SQLSRV_FETCH_ASSOC))) {
                     $pendingReq = (int) ($pendRow['c'] ?? 0);
@@ -190,13 +195,9 @@ switch ($action) {
             }
         }
 
-        $unreadReports = 0;
-        if (!empty($conn) && function_exists('sqlsrv_query')) {
-            $repStmt = @sqlsrv_query($conn, "SELECT COUNT(*) AS c FROM AdminNotifications WHERE LOWER(CAST(Type AS NVARCHAR(50))) IN (N'damage', N'bug') AND ISNULL(IsRead, 0) = 0");
-            if ($repStmt && ($repRow = sqlsrv_fetch_array($repStmt, SQLSRV_FETCH_ASSOC))) {
-                $unreadReports = (int) ($repRow['c'] ?? 0);
-            }
-        }
+        $unreadReports = function_exists('seb_count_unread_admin_reports')
+            ? seb_count_unread_admin_reports($conn)
+            : 0;
 
         $summary = [
             'total_devices' => $totalDev,
@@ -204,6 +205,7 @@ switch ($action) {
             'borrowed_devices' => $borrDev,
             'fixed_devices' => $fixedDev,
             'pending_requests' => $pendingReq,
+            'pending_devices' => (int) ($stats['pending_devices'] ?? 0),
             'maintenance_devices' => $maintDev,
             'total_users' => $totalUsers,
             'unread_reports' => $unreadReports,
@@ -255,8 +257,9 @@ switch ($action) {
             seb_json_response(['ok' => false, 'error' => 'Không đủ số lượng thiết bị trong kho.'], 400);
         }
 
-        // Create borrow request with 'pending' status (waiting for admin approval)
-        $result = seb_create_borrow_request(
+        // Tạo yêu cầu "Chờ duyệt" và TRỪ KHO NGAY trong cùng một transaction (14/12/2026).
+        // Admin từ chối hoặc giáo viên tự hủy thì số lượng được cộng trả lại kho.
+        $result = seb_create_borrow_request_reserved(
             $conn,
             $taiKhoan,
             (string) ($device['id'] ?? $maThietBi),
@@ -269,7 +272,8 @@ switch ($action) {
         if (empty($result['ok'])) {
             // Log detailed error for debugging (DB error messages are captured inside seb_sql_error_message)
             error_log('SEB: borrow_request failed. user=' . $taiKhoan . ' device=' . $maThietBi . ' qty=' . (int)$soLuong . ' err=' . ($result['error'] ?? 'unknown'));
-            seb_json_response(['ok' => false, 'error' => $result['error'] ?? 'Không gửi được yêu cầu mượn.'], 500);
+            $isStockError = isset($result['remaining']) || strpos((string) ($result['error'] ?? ''), 'Không đủ') === 0;
+            seb_json_response(['ok' => false, 'error' => $result['error'] ?? 'Không gửi được yêu cầu mượn.'], $isStockError ? 409 : 500);
         }
 
         seb_json_response([
@@ -277,9 +281,31 @@ switch ($action) {
             'borrowId' => $result['soPhieuMuon'],
             'device' => $device,
             'borrowDate' => date('c'),
-            'message' => 'Đã gửi yêu cầu mượn ' . $result['soPhieuMuon'] . ' chờ quản trị viên duyệt.',
+            'message' => 'Đã gửi yêu cầu mượn ' . $result['soPhieuMuon'] . ' chờ quản trị viên duyệt.'
+                . (!empty($result['reserved']) ? ' Thiết bị đã được giữ cho bạn; nếu bị từ chối sẽ trả lại kho.' : ''),
             'status' => 'pending',
+            'reserved' => !empty($result['reserved']),
         ]);
+
+    case 'borrow_cancel':
+        // Giáo viên tự hủy yêu cầu đang "Chờ duyệt" của mình → xóa phiếu, trả lại kho
+        if ($method !== 'POST') {
+            seb_json_response(['ok' => false, 'error' => 'Method not allowed'], 405);
+        }
+        $taiKhoan = seb_require_login_json();
+        $body = array_merge($_POST, seb_read_json_body());
+        $soPhieu = trim((string) ($body['borrowId'] ?? $body['soPhieuMuon'] ?? ''));
+        $result = seb_cancel_own_borrow_request($conn, $taiKhoan, $soPhieu);
+        if (empty($result['ok'])) {
+            seb_json_response(['ok' => false, 'error' => $result['error'] ?? 'Không hủy được yêu cầu.'], 400);
+        }
+        // Ghi thông báo cho admin (bỏ qua lặng lẽ nếu CSDL không có bảng ThongBaoAdmin)
+        @sqlsrv_query(
+            $conn,
+            'INSERT INTO ThongBaoAdmin (LoaiThongBao, TieuDe, LoiNhan, Link) VALUES (?, ?, ?, ?)',
+            ['borrow', 'Giáo viên hủy yêu cầu mượn', $taiKhoan . ' đã hủy yêu cầu #' . $soPhieu . ', thiết bị đã trả lại kho.', 'admin_borrows.php']
+        );
+        seb_json_response(['ok' => true, 'message' => 'Đã hủy yêu cầu ' . $soPhieu . ' và trả thiết bị lại kho.']);
 
     case 'borrow_list':
         $taiKhoan = seb_require_login_json();
@@ -289,7 +315,26 @@ switch ($action) {
     case 'personal_list':
         $taiKhoan = seb_require_login_json();
         $items = seb_fetch_personal_devices($conn, $taiKhoan);
+        // Thông báo "có lại": thiết bị trong kho cá nhân đã từng hết (ChoCoLai = 1) và nay còn hàng
+        $watching = seb_personal_waiting_map($conn, $taiKhoan, $items);
+        foreach ($items as $i => $it) {
+            $code = (string) ($it['code'] ?? $it['id'] ?? '');
+            $qty = (int) ($it['quantity'] ?? 0);
+            $items[$i]['outOfStock'] = $qty <= 0;
+            $items[$i]['backInStock'] = $qty > 0 && !empty($watching[strtolower($code)]);
+        }
         seb_json_response(['ok' => true, 'items' => $items]);
+
+    case 'personal_restock_ack':
+        // Người dùng đã xem thông báo "có lại" → tắt cờ cho thiết bị đó (hoặc tất cả)
+        if ($method !== 'POST') {
+            seb_json_response(['ok' => false, 'error' => 'Method not allowed'], 405);
+        }
+        $taiKhoan = seb_require_login_json();
+        $body = array_merge($_POST, seb_read_json_body());
+        $maThietBi = trim((string) ($body['maThietBi'] ?? $body['id'] ?? ''));
+        seb_personal_restock_ack($conn, $taiKhoan, $maThietBi);
+        seb_json_response(['ok' => true]);
 
     case 'personal_add':
         if ($method !== 'POST') {
@@ -491,21 +536,31 @@ switch ($action) {
             seb_json_response(['ok' => false, 'error' => 'Method not allowed'], 405);
         }
         $body = array_merge($_POST, seb_read_json_body());
-        $username = trim((string) ($body['username'] ?? $body['TaiKhoan'] ?? ''));
         $email = trim((string) ($body['email'] ?? ''));
         $password = (string) ($body['password'] ?? $body['MatKhau'] ?? '');
-        $phone = trim((string) ($body['phone'] ?? $body['SoDienThoai'] ?? ''));
-        $fullName = trim((string) ($body['fullName'] ?? $username));
+        // SĐT là trường bắt buộc và chính là tên đăng nhập (14/12/2026).
+        // Form cũ chỉ gửi "username": nếu username là SĐT hợp lệ thì dùng luôn.
+        $phone = seb_normalize_phone((string) ($body['phone'] ?? $body['SoDienThoai'] ?? ''));
+        if ($phone === '') {
+            $phone = seb_normalize_phone((string) ($body['username'] ?? $body['TaiKhoan'] ?? ''));
+        }
+        if (!seb_is_valid_phone($phone)) {
+            seb_json_response(['ok' => false, 'error' => 'Số điện thoại không hợp lệ (10 số, bắt đầu bằng 03, 05, 07, 08 hoặc 09).'], 400);
+        }
+        $username = $phone;
+        $fullName = trim((string) ($body['fullName'] ?? ''));
         // Accept either monHoc (frontend) or boMon (admin form) and save into BoMon column
         $subject = trim((string) ($body['boMon'] ?? $body['monHoc'] ?? $body['subject'] ?? ''));
 
-        if ($username === '' || $password === '') {
-            seb_json_response(['ok' => false, 'error' => 'Vui lòng nhập tài khoản và mật khẩu.'], 400);
+        if ($password === '') {
+            seb_json_response(['ok' => false, 'error' => 'Vui lòng nhập mật khẩu.'], 400);
+        }
+        if ($fullName === '') {
+            $fullName = $username;
         }
 
-        $check = sqlsrv_query($conn, 'SELECT 1 FROM TaiKhoan WHERE TaiKhoan = ?', [$username]);
-        if ($check && sqlsrv_fetch_array($check, SQLSRV_FETCH_ASSOC)) {
-            seb_json_response(['ok' => false, 'error' => 'Tài khoản đã tồn tại.'], 409);
+        if (seb_phone_in_use($conn, $username) !== '') {
+            seb_json_response(['ok' => false, 'error' => 'Số điện thoại này đã được dùng cho một tài khoản khác.'], 409);
         }
 
         $hash = seb_password_hash($password);
@@ -621,7 +676,7 @@ switch ($action) {
         $items = [];
         $newsFromDb = false;
         if (!empty($conn) && function_exists('sqlsrv_query')) {
-            $newsSql = "SELECT MaThongBao, LoaiThongBao, NoiDung, NgayDang, NguoiDang
+            $newsSql = "SELECT MaThongBao, LoaiThongBao, TieuDe, NoiDung, HinhAnh, NguonLink, NgayDang, NguoiDang
                         FROM ThongBao
                         WHERE LOWER(LTRIM(RTRIM(CAST(TrangThai AS NVARCHAR(50))))) IN (N'hiển thị', N'dang hien thi', N'hiện thị', N'1')
                         ORDER BY NgayDang DESC, MaThongBao DESC";
@@ -637,7 +692,7 @@ switch ($action) {
                         $icon = 'fa-tools';
                     } elseif (strpos($lower, 'sự kiện') !== false) {
                         $key = 'su-kien'; $gradient = 'gradient-su-kien'; $icon = 'fa-calendar-alt';
-                    } elseif (strpos($lower, 'thiết bị') !== false) {
+                    } elseif (strpos($lower, 'thiết bị') !== false || strpos($lower, 'bổ sung') !== false) {
                         $key = 'thiet-bi-moi'; $gradient = 'gradient-thiet-bi-moi'; $icon = 'fa-box-open';
                     } else {
                         $key = 'thong-bao'; $gradient = 'gradient-thong-bao'; $icon = 'fa-bullhorn';
@@ -653,21 +708,46 @@ switch ($action) {
 
                     $rawNoiDung = trim((string) ($row['NoiDung'] ?? ''));
                     $extractedImages = [];
-                    if (preg_match_all('/\[IMG:(https?:\/\/[^\]]+)\]/i', $rawNoiDung, $imgMatches)) {
-                        $extractedImages = array_values(array_unique(array_map('trim', $imgMatches[1])));
+                    $coverImg = trim((string) ($row['HinhAnh'] ?? ''));
+                    if ($coverImg !== '') {
+                        if (!preg_match('#^(https?:)?//#i', $coverImg) && strpos($coverImg, '/') !== 0) {
+                            $coverImg = './' . ltrim($coverImg, './');
+                        }
+                        $extractedImages[] = $coverImg;
                     }
-                    $noiDung = trim((string) preg_replace('/\[IMG:https?:\/\/[^\]]+\]\s*|\[\[IMAGE\]\]\s*/i', '', $rawNoiDung));
+                    if (preg_match_all('/\[IMG:(https?:\/\/[^\]]+)\]/i', $rawNoiDung, $imgMatches)) {
+                        foreach ($imgMatches[1] as $im) {
+                            $im = trim($im);
+                            if ($im !== '' && !in_array($im, $extractedImages, true)) {
+                                $extractedImages[] = $im;
+                            }
+                        }
+                    }
+                    $cleanedRaw = trim((string) preg_replace('/\[IMG:https?:\/\/[^\]]+\]\s*|\[\[IMAGE\]\]\s*/i', '', $rawNoiDung));
+                    $isHtml = (bool) preg_match('/<[a-z][\s\S]*>/i', $cleanedRaw);
+                    $contentHtml = '';
+                    if ($isHtml) {
+                        // Đổi đường dẫn ảnh tương đối ../Images/news/ thành ./Images/news/ cho trang chủ React
+                        $contentHtml = preg_replace('/src=(["\'])\.\.\/Images\//i', 'src=$1./Images/', $cleanedRaw);
+                    }
+                    $plainText = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($cleanedRaw), ENT_QUOTES, 'UTF-8')));
+                    $tieuDe = trim((string) ($row['TieuDe'] ?? ''));
+                    if ($tieuDe === '') {
+                        $tieuDe = mb_substr($plainText !== '' ? $plainText : $loai, 0, 80, 'UTF-8');
+                    }
                     $items[] = [
                         'id' => (int) ($row['MaThongBao'] ?? 0),
                         'category' => $key,
                         'categoryLabel' => $loai,
-                        'title' => mb_substr($noiDung !== '' ? $noiDung : $loai, 0, 80),
-                        'content' => $noiDung,
-                        'excerpt' => mb_substr($noiDung !== '' ? $noiDung : $loai, 0, 120),
+                        'title' => $tieuDe,
+                        'content' => $plainText,
+                        'contentHtml' => $contentHtml,
+                        'sourceUrl' => trim((string) ($row['NguonLink'] ?? '')),
+                        'excerpt' => mb_substr($plainText !== '' ? $plainText : $tieuDe, 0, 150, 'UTF-8'),
                         'image' => $extractedImages[0] ?? '',
                         'images' => $extractedImages,
                         'date' => $dateStr,
-                        'readTime' => max(1, (int) ceil(mb_strlen($noiDung, 'UTF-8') / 300)) . ' phút',
+                        'readTime' => max(1, (int) ceil(mb_strlen($plainText, 'UTF-8') / 300)) . ' phút',
                         'views' => '',
                         'author' => (string) ($row['NguoiDang'] ?? 'Quản trị'),
                         'gradient' => $gradient,
@@ -688,16 +768,19 @@ switch ($action) {
             }
             $first = array_shift($items);
             seb_json_response(['ok' => true, 'news' => [
-                'banner' => ['articles' => (string) ($newsCount = count($items) + 1), 'topics' => '3', 'views' => '—'],
+                'banner' => ['articles' => (string) ($newsCount = count($items) + 1), 'topics' => '4', 'views' => '—'],
                 'featured' => [
                     'category' => $first['category'],
                     'title' => $first['title'],
                     'content' => $first['content'],
-                    'excerpt' => $first['content'] !== '' ? $first['content'] : $first['title'],
+                    'contentHtml' => $first['contentHtml'] ?? '',
+                    'sourceUrl' => $first['sourceUrl'] ?? '',
+                    'excerpt' => $first['excerpt'] !== '' ? $first['excerpt'] : $first['title'],
                     'image' => $first['image'] ?? '',
                     'images' => $first['images'] ?? [],
                     'date' => $first['date'],
                     'readTime' => $first['readTime'],
+                    'author' => $first['author'] ?? 'Quản trị',
                     'views' => '',
                     'label' => 'Nổi bật',
                 ],

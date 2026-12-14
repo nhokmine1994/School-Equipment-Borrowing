@@ -1,4 +1,13 @@
+DirectoryIndex index.php
 RewriteEngine On
+
+# Chống trình duyệt giữ cache bản SPA cũ (index.html / sw.js)
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|manifest\.webmanifest|sw\.js)$">
+    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header set Pragma "no-cache"
+  </FilesMatch>
+</IfModule>
 
 # 0. Chặn truy cập trực tiếp qua HTTP vào thư mục/file nhạy cảm & nội bộ
 RewriteRule ^\. - [F,L]

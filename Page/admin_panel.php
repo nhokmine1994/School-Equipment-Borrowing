@@ -86,8 +86,9 @@ if ($deviceStmt) {
 }
 
 // borrows
-$borrowStatusInfo = seb_resolve_phieu_muon_status_column($conn);
-$borrowStatusColumn = !empty($borrowStatusInfo['ok']) ? ('pm.[' . str_replace(']', ']]', $borrowStatusInfo['column']) . ']') : 'pm.TinhTrangMuon';
+// Đọc cùng cột mà thao tác duyệt ghi (ưu tiên cột chữ TinhTrangMuon)
+$borrowStatusReadCol = seb_phieu_muon_status_read_column($conn);
+$borrowStatusColumn = $borrowStatusReadCol !== '' ? ('pm.[' . str_replace(']', ']]', $borrowStatusReadCol) . ']') : 'pm.TinhTrangMuon';
 $borrowSql = "SELECT TOP 100
         pm.SoPhieuMuon AS BorrowID,
         pm.MaThietBi,
@@ -130,7 +131,7 @@ foreach ($devices as $item) {
 }
 // Tổng thiết bị = còn trong kho + đang mượn + giao cố định (Kho.SoLuong chỉ là số còn trong kho)
 $outOfStock = seb_sum_out_of_stock($conn);
-$totalDevices += (int) $outOfStock['normal'] + (int) $outOfStock['fixed'];
+$totalDevices += (int) $outOfStock['normal'] + (int) $outOfStock['fixed'] + (int) ($outOfStock['reserved'] ?? 0);
 $overdueBorrows = array_values(array_filter($borrows, function ($item) use ($now) {
     if (($item['NgayTraThucTe'] ?? null) !== null) {
         return false;

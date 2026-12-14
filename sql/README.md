@@ -30,6 +30,22 @@ Chạy trong SQL Server Management Studio, database `SEB`, **sau khi** đã ché
    tổng thiết bị = trong kho + đang mượn + giao cố định. Ngày kết thúc năm học mặc định 31/05,
    đổi bằng biến môi trường `SEB_SCHOOL_YEAR_END=MM-DD`.
 
+## Script cập nhật 14/12/2026 (sửa lỗi duyệt phiếu, trừ kho khi gửi yêu cầu)
+
+Chạy theo đúng thứ tự, trong SSMS, database `SEB`:
+
+1. `2026_12_14_chan_doan_trang_thai.sql` — **chỉ đọc**. Liệt kê cột trạng thái thật của `PhieuMuon`,
+   trigger trên `PhieuMuon`/`Kho`, và chỗ cột chữ / cột số đang lệch nhau.
+2. `2026_12_14_dong_bo_trang_thai.sql` — nếu `PhieuMuon` có cột trạng thái dạng số, ghi lại cột đó theo
+   `TinhTrangMuon` (có sao lưu `PhieuMuon_SaoLuu_DongBo_20261214`). Không có cột số thì không làm gì.
+3. `2026_12_14_tru_kho_khi_gui_yeu_cau.sql` — thêm `PhieuMuon.DaTruKho`; phiếu `Đã duyệt` cũ được đánh dấu 1.
+   Từ đây kho bị trừ ngay khi giáo viên gửi yêu cầu, trả lại khi Từ chối, giáo viên tự hủy hoặc Đã trả.
+4. `2026_12_14_thong_bao_co_lai_kho_ca_nhan.sql` — thêm `KhoCaNhan.ChoCoLai` để báo "Đã có lại".
+5. `2026_12_14_bao_cao_tai_khoan_khong_phai_sdt.sql` — **chỉ đọc**. Tài khoản có tên không phải SĐT
+   và các SĐT bị trùng.
+
+Mã nguồn mới vẫn chạy được khi chưa chạy bước 3, 4 (giữ cách cũ: trừ kho lúc duyệt, không báo có lại).
+
 Băm mật khẩu cũ (chạy bằng dòng lệnh, không qua trình duyệt):
 
 ```

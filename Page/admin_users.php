@@ -1,6 +1,7 @@
 <?php
 include '../connect.php';
 require_once __DIR__ . '/../components/password_helper.php';
+require_once __DIR__ . '/../components/seb_db.php';
 require_once 'admin_auth.php';
 require_admin();
 seb_require_admin_connection($conn, 'Quản lý người dùng');
@@ -17,30 +18,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = $_POST['action'] ?? '';
 
         if ($action === 'add') {
-            $username = trim($_POST['username'] ?? '');
+            // Từ 14/12/2026: SĐT bắt buộc và chính là tên đăng nhập của tài khoản mới
+            $phone = seb_normalize_phone($_POST['phone'] ?? '');
+            $username = $phone;
             $password = (string) ($_POST['password'] ?? '');
-            $role = strtolower(trim((string) ($_POST['role'] ?? 'teacher')));
-            if (!in_array($role, ['teacher', 'admin'], true)) {
-                $role = 'teacher';
+            $chucDanh = trim((string) ($_POST['chuc_danh'] ?? 'Giáo viên'));
+            if (!in_array($chucDanh, ['Giáo viên', 'Nhân viên'], true)) {
+                $chucDanh = 'Giáo viên';
             }
+            $isAdmin = !empty($_POST['is_admin']);
+            $role = $isAdmin ? 'admin' : 'teacher';
             $fullname = trim($_POST['fullname'] ?? '');
-            $phone = trim($_POST['phone'] ?? '');
             $email = trim($_POST['email'] ?? '');
             $boMon = trim($_POST['boMon'] ?? '');
 
-            if ($username === '' || $password === '') {
-                $message = 'Vui lòng nhập username và password.';
+            $phoneOwner = seb_is_valid_phone($phone) ? seb_phone_in_use($conn, $phone) : '';
+            if ($phone === '' || $password === '') {
+                $message = 'Vui lòng nhập số điện thoại và mật khẩu.';
+                $messageType = 'danger';
+            } elseif (!seb_is_valid_phone($phone)) {
+                $message = 'Số điện thoại không hợp lệ (10 số, bắt đầu bằng 03, 05, 07, 08 hoặc 09).';
+                $messageType = 'danger';
+            } elseif ($phoneOwner !== '') {
+                $message = 'Số điện thoại ' . $phone . ' đã được dùng cho tài khoản ' . $phoneOwner . '.';
                 $messageType = 'danger';
             } else {
                 $hash = seb_password_hash($password);
-                $sql = "INSERT INTO TaiKhoan (TaiKhoan, MatKhau, LoaiTaiKhoan, HoVaTen, SoDienThoai, Email, BoMon) VALUES (?, ?, ?, ?, ?, ?, ?)";
-                $params = array(&$username, &$hash, &$role, &$fullname, &$phone, &$email, &$boMon);
+                $hasChucDanh = !empty(seb_get_table_columns_info($conn, 'TaiKhoan')['chucdanh']);
+                if ($hasChucDanh) {
+                    $sql = "INSERT INTO TaiKhoan (TaiKhoan, MatKhau, LoaiTaiKhoan, ChucDanh, HoVaTen, SoDienThoai, Email, BoMon) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                    $params = array(&$username, &$hash, &$role, &$chucDanh, &$fullname, &$phone, &$email, &$boMon);
+                } else {
+                    $sql = "INSERT INTO TaiKhoan (TaiKhoan, MatKhau, LoaiTaiKhoan, HoVaTen, SoDienThoai, Email, BoMon) VALUES (?, ?, ?, ?, ?, ?, ?)";
+                    $params = array(&$username, &$hash, &$role, &$fullname, &$phone, &$email, &$boMon);
+                }
                 $stmt = sqlsrv_prepare($conn, $sql, $params);
                 if ($stmt && sqlsrv_execute($stmt)) {
                     $message = 'Tạo tài khoản thành công.';
-                    add_admin_notification($conn, 'new_user', 'Tài khoản mới', 'Đã tạo tài khoản ' . $username . ' (' . $role . ').', 'admin_users.php');
+                    add_admin_notification($conn, 'new_user', 'Tài khoản mới', 'Đã tạo tài khoản ' . ($fullname ?: $username) . ' (' . $chucDanh . ($isAdmin ? ' · Admin' : '') . ').', 'admin_users.php');
                 } else {
-                    $message = 'Tạo tài khoản thất bại (có thể username đã tồn tại).';
+                    $message = 'Tạo tài khoản thất bại (có thể số điện thoại đã tồn tại).';
                     $messageType = 'danger';
                 }
             }
@@ -48,27 +65,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($action === 'edit') {
             $username = trim($_POST['username'] ?? '');
-            $role = strtolower(trim((string) ($_POST['role'] ?? 'teacher')));
-            if (!in_array($role, ['teacher', 'admin', 'pending', 'rejected'], true)) {
-                $role = 'teacher';
+            $chucDanh = trim((string) ($_POST['chuc_danh'] ?? 'Giáo viên'));
+            if (!in_array($chucDanh, ['Giáo viên', 'Nhân viên'], true)) {
+                $chucDanh = 'Giáo viên';
+            }
+            $isAdmin = !empty($_POST['is_admin']);
+            $accountStatus = strtolower(trim((string) ($_POST['account_status'] ?? 'active')));
+            if ($accountStatus === 'pending') {
+                $role = 'pending';
+            } elseif ($accountStatus === 'rejected') {
+                $role = 'rejected';
+            } else {
+                $role = $isAdmin ? 'admin' : 'teacher';
+            }
+            if (strtolower($username) === 'admin') {
+                $role = 'admin';
             }
             $fullname = trim($_POST['fullname'] ?? '');
-            $phone = trim($_POST['phone'] ?? '');
+            $phone = seb_normalize_phone($_POST['phone'] ?? '');
             $email = trim($_POST['email'] ?? '');
             $boMon = trim($_POST['boMon'] ?? '');
             $password = trim($_POST['password'] ?? '');
+            // Tài khoản đăng nhập bằng SĐT: SĐT luôn trùng tên đăng nhập, không sửa riêng được
+            if (seb_is_valid_phone($username)) {
+                $phone = $username;
+            }
+            $phoneOwner = $phone !== '' ? seb_phone_in_use($conn, $phone, $username) : '';
 
             if ($username === '') {
                 $message = 'Thiếu username để cập nhật.';
                 $messageType = 'danger';
+            } elseif ($phone !== '' && !seb_is_valid_phone($phone)) {
+                $message = 'Số điện thoại không hợp lệ (10 số, bắt đầu bằng 03, 05, 07, 08 hoặc 09).';
+                $messageType = 'danger';
+            } elseif ($phoneOwner !== '') {
+                $message = 'Số điện thoại ' . $phone . ' đang thuộc tài khoản ' . $phoneOwner . ', không gán trùng được.';
+                $messageType = 'danger';
             } else {
+                $hasChucDanh = !empty(seb_get_table_columns_info($conn, 'TaiKhoan')['chucdanh']);
                 if ($password !== '') {
                     $hash = seb_password_hash($password);
-                    $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ?, MatKhau = ? WHERE TaiKhoan = ?";
-                    $params = array(&$role, &$fullname, &$phone, &$email, &$boMon, &$hash, &$username);
+                    if ($hasChucDanh) {
+                        $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, ChucDanh = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ?, MatKhau = ? WHERE TaiKhoan = ?";
+                        $params = array(&$role, &$chucDanh, &$fullname, &$phone, &$email, &$boMon, &$hash, &$username);
+                    } else {
+                        $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ?, MatKhau = ? WHERE TaiKhoan = ?";
+                        $params = array(&$role, &$fullname, &$phone, &$email, &$boMon, &$hash, &$username);
+                    }
                 } else {
-                    $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ? WHERE TaiKhoan = ?";
-                    $params = array(&$role, &$fullname, &$phone, &$email, &$boMon, &$username);
+                    if ($hasChucDanh) {
+                        $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, ChucDanh = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ? WHERE TaiKhoan = ?";
+                        $params = array(&$role, &$chucDanh, &$fullname, &$phone, &$email, &$boMon, &$username);
+                    } else {
+                        $sql = "UPDATE TaiKhoan SET LoaiTaiKhoan = ?, HoVaTen = ?, SoDienThoai = ?, Email = ?, BoMon = ? WHERE TaiKhoan = ?";
+                        $params = array(&$role, &$fullname, &$phone, &$email, &$boMon, &$username);
+                    }
                 }
 
                 $stmt = sqlsrv_prepare($conn, $sql, $params);
@@ -174,7 +225,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $users = [];
-$sql = "SELECT TaiKhoan, LoaiTaiKhoan, HoVaTen, SoDienThoai, Email, BoMon
+$hasChucDanh = !empty(seb_get_table_columns_info($conn, 'TaiKhoan')['chucdanh']);
+$chucDanhCol = $hasChucDanh ? ", ISNULL(NULLIF(LTRIM(RTRIM(ChucDanh)), N''), N'Giáo viên') AS ChucDanh" : ", N'Giáo viên' AS ChucDanh";
+$sql = "SELECT TaiKhoan, LoaiTaiKhoan, HoVaTen, SoDienThoai, Email, BoMon{$chucDanhCol}
   FROM TaiKhoan
   ORDER BY CASE WHEN LOWER(LTRIM(RTRIM(LoaiTaiKhoan))) = 'pending' THEN 0 ELSE 1 END,
      CASE WHEN LOWER(LTRIM(RTRIM(LoaiTaiKhoan))) = 'rejected' THEN 2 ELSE 1 END,
@@ -314,7 +367,7 @@ admin_render_page_intro(
               <table class="admin-table">
                 <thead>
                   <tr>
-                    <th>Username</th>
+                    <th>Tài khoản / SĐT</th>
                     <th>Họ tên</th>
                     <th>SĐT</th>
                     <th>Email</th>
@@ -334,16 +387,12 @@ admin_render_page_intro(
                     if ($role === '' || $role === 'user') {
                         $role = 'teacher';
                     }
-                    $chipClass = 'admin-chip-primary';
-                    if ($role === 'admin') {
-                        $chipClass = 'admin-chip-danger';
-                    } elseif ($role === 'teacher') {
-                        $chipClass = 'admin-chip-success';
-                    } elseif ($role === 'pending') {
-                      $chipClass = 'admin-chip-warning';
-                    } elseif ($role === 'rejected') {
-                      $chipClass = 'admin-chip-danger';
+                    $chucDanhVal = trim((string) ($u['ChucDanh'] ?? 'Giáo viên'));
+                    if ($chucDanhVal === '') {
+                        $chucDanhVal = 'Giáo viên';
                     }
+                    $isAdminRole = ($role === 'admin');
+                    $accountStatusVal = in_array($role, ['pending', 'rejected'], true) ? $role : 'active';
                     $editPayload = [
                         'username' => (string) ($u['TaiKhoan'] ?? ''),
                         'fullname' => (string) ($u['HoVaTen'] ?? ''),
@@ -351,26 +400,38 @@ admin_render_page_intro(
                         'email' => (string) ($u['Email'] ?? ''),
                         'boMon' => (string) ($u['BoMon'] ?? ''),
                         'role' => $role,
+                        'chucDanh' => $chucDanhVal,
+                        'isAdmin' => $isAdminRole,
+                        'accountStatus' => $accountStatusVal,
                     ];
                     $editPayloadJson = htmlspecialchars(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8');
                   ?>
                   <tr class="user-item" onclick='openUserEditModal(<?php echo $editPayloadJson; ?>)' style="cursor:pointer;">
-                    <td><strong><?php echo $username; ?></strong></td>
-                    <td><?php echo $fullname ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
-                    <td><?php echo $phone ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
-                    <td><?php echo $email ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
-                    <td><?php echo $subject ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
-                    <td><span class="admin-chip <?php echo $chipClass; ?>"><?php echo htmlspecialchars($role); ?></span></td>
-                    <td>
+                    <td data-label="TÀI KHOẢN"><strong><?php echo $username; ?></strong></td>
+                    <td data-label="HỌ TÊN"><?php echo $fullname ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
+                    <td data-label="SĐT"><?php echo $phone ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
+                    <td data-label="EMAIL"><?php echo $email ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
+                    <td data-label="MÔN HỌC"><?php echo $subject ?: '<span style="color:#7890a6">Chưa có</span>'; ?></td>
+                    <td data-label="VAI TRÒ">
+                      <span class="admin-chip admin-chip-success"><?php echo htmlspecialchars($chucDanhVal); ?></span>
+                      <?php if ($isAdminRole): ?>
+                        <span class="admin-chip admin-chip-danger" style="margin-left:4px;"><i class="fas fa-shield-halved" style="margin-right:3px;"></i>Admin</span>
+                      <?php elseif ($role === 'pending'): ?>
+                        <span class="admin-chip admin-chip-warning" style="margin-left:4px;">Chờ duyệt</span>
+                      <?php elseif ($role === 'rejected'): ?>
+                        <span class="admin-chip admin-chip-danger" style="margin-left:4px;">Từ chối</span>
+                      <?php endif; ?>
+                    </td>
+                    <td data-label="HÀNH ĐỘNG" class="admin-cell-actions">
                       <button class="admin-btn admin-btn-soft" type="button" onclick="event.stopPropagation(); openUserEditModal(<?php echo $editPayloadJson; ?>)">Sửa</button>
                       <?php if ($role === 'pending'): ?>
-                        <form method="post" onsubmit="return confirm('Duyệt tài khoản này?')" style="display:inline-block;margin-left:8px;">
+                        <form method="post" onsubmit="return confirm('Duyệt tài khoản này?')" class="admin-inline-form">
                           <input type="hidden" name="action" value="approve_account">
                           <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                           <input type="hidden" name="username" value="<?php echo $username; ?>">
                           <button class="admin-btn admin-btn-success" type="submit">Duyệt</button>
                         </form>
-                        <form method="post" onsubmit="return confirm('Từ chối tài khoản này?')" style="display:inline-block;margin-left:8px;">
+                        <form method="post" onsubmit="return confirm('Từ chối tài khoản này?')" class="admin-inline-form">
                           <input type="hidden" name="action" value="reject_account">
                           <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                           <input type="hidden" name="username" value="<?php echo $username; ?>">
@@ -378,13 +439,13 @@ admin_render_page_intro(
                         </form>
                       <?php endif; ?>
                       <?php if ($username !== 'admin'): ?>
-                        <form method="post" onsubmit="return confirm('Reset mật khẩu cho tài khoản này?')" style="display:inline-block;margin-left:8px;">
+                        <form method="post" onsubmit="return confirm('Reset mật khẩu cho tài khoản này?')" class="admin-inline-form">
                           <input type="hidden" name="action" value="reset_password">
                           <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                           <input type="hidden" name="username" value="<?php echo $username; ?>">
                           <button class="admin-btn admin-btn-warning" type="submit">Reset mật khẩu</button>
                         </form>
-                        <form method="post" onsubmit="return confirm('Xóa tài khoản này?')" style="display:inline-block;margin-left:8px;">
+                        <form method="post" onsubmit="return confirm('Xóa tài khoản này?')" class="admin-inline-form">
                           <input type="hidden" name="action" value="delete">
                           <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                           <input type="hidden" name="username" value="<?php echo $username; ?>">
@@ -418,8 +479,8 @@ admin_render_page_intro(
 
               <div class="admin-form-grid">
                 <div class="admin-field admin-col-12">
-                  <label>Username</label>
-                  <input class="admin-input" name="username" required>
+                  <label>Số điện thoại (dùng làm tên đăng nhập)</label>
+                  <input class="admin-input" name="phone" type="tel" inputmode="tel" pattern="(\+?84|0)[35789][0-9]{8}" placeholder="VD: 0912345678" title="10 số, bắt đầu 03, 05, 07, 08 hoặc 09" required>
                 </div>
                 <div class="admin-field admin-col-12">
                   <label>Password</label>
@@ -443,11 +504,21 @@ admin_render_page_intro(
                   </select>
                 </div>
                 <div class="admin-field admin-col-12">
-                  <label>Role</label>
-                  <select class="admin-select" name="role">
-                    <option value="teacher">teacher - giáo viên</option>
-                    <option value="admin">admin - quản trị viên</option>
-                  </select>
+                  <label>Đối tượng (Chức danh)</label>
+                  <div style="display:flex;gap:16px;align-items:center;padding:6px 0;">
+                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500;">
+                      <input type="radio" name="chuc_danh" value="Giáo viên" checked> Giáo viên
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500;">
+                      <input type="radio" name="chuc_danh" value="Nhân viên"> Nhân viên
+                    </label>
+                  </div>
+                </div>
+                <div class="admin-field admin-col-12">
+                  <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;color:#991b1b;font-weight:600;">
+                    <input type="checkbox" name="is_admin" value="1">
+                    <i class="fas fa-user-shield"></i> Cấp quyền Quản trị viên (Admin)
+                  </label>
                 </div>
               </div>
 
@@ -487,7 +558,8 @@ admin_render_page_intro(
               </div>
               <div class="admin-field admin-col-4">
                 <label>SĐT</label>
-                <input class="admin-input" name="phone" id="editPhone">
+                <input class="admin-input" name="phone" id="editPhone" type="tel" inputmode="tel">
+                <small id="editPhoneNote" style="color:#64748b;display:none;">SĐT là tên đăng nhập nên không sửa được.</small>
               </div>
                 <div class="admin-field admin-col-4">
                   <label>Email</label>
@@ -503,13 +575,25 @@ admin_render_page_intro(
                   </select>
                 </div>
                 <div class="admin-field admin-col-4">
-                  <label>Role</label>
-                  <select class="admin-input" name="role" id="editRole">
-                    <option value="teacher">teacher - giáo viên</option>
-                    <option value="admin">admin - quản trị viên</option>
-                    <option value="pending">pending - chờ duyệt</option>
-                    <option value="rejected">rejected - bị từ chối</option>
+                  <label>Chức danh</label>
+                  <select class="admin-input" name="chuc_danh" id="editChucDanh">
+                    <option value="Giáo viên">Giáo viên</option>
+                    <option value="Nhân viên">Nhân viên</option>
                   </select>
+                </div>
+                <div class="admin-field admin-col-4">
+                  <label>Trạng thái tài khoản</label>
+                  <select class="admin-input" name="account_status" id="editAccountStatus">
+                    <option value="active">Hoạt động</option>
+                    <option value="pending">Chờ duyệt</option>
+                    <option value="rejected">Bị từ chối</option>
+                  </select>
+                </div>
+                <div class="admin-field admin-col-4" style="display:flex;align-items:flex-end;">
+                  <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding:9px 12px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;color:#991b1b;font-weight:600;width:100%;">
+                    <input type="checkbox" name="is_admin" id="editIsAdmin" value="1">
+                    Quyền Admin
+                  </label>
                 </div>
                 <div class="admin-field admin-col-12">
                   <label>Mật khẩu mới</label>
@@ -534,7 +618,9 @@ admin_render_page_intro(
       const editPhone = document.getElementById('editPhone');
       const editEmail = document.getElementById('editEmail');
       const editBoMon = document.getElementById('editBoMon');
-      const editRole = document.getElementById('editRole');
+      const editChucDanh = document.getElementById('editChucDanh');
+      const editAccountStatus = document.getElementById('editAccountStatus');
+      const editIsAdmin = document.getElementById('editIsAdmin');
       const editPassword = document.getElementById('editPassword');
 
       function openUserEditModal(user) {
@@ -545,10 +631,18 @@ admin_render_page_intro(
         if (editUsername) editUsername.value = user.username || '';
         if (editUsernameDisplay) editUsernameDisplay.value = user.username || '';
         if (editFullname) editFullname.value = user.fullname || '';
-        if (editPhone) editPhone.value = user.phone || '';
+        if (editPhone) {
+          const loginIsPhone = /^0[35789]\d{8}$/.test(user.username || '');
+          editPhone.value = loginIsPhone ? user.username : (user.phone || '');
+          editPhone.readOnly = loginIsPhone;
+          const note = document.getElementById('editPhoneNote');
+          if (note) note.style.display = loginIsPhone ? 'block' : 'none';
+        }
         if (editEmail) editEmail.value = user.email || '';
         if (editBoMon) editBoMon.value = user.boMon || '';
-        if (editRole) editRole.value = (user.role && user.role !== 'user') ? user.role : 'teacher';
+        if (editChucDanh) editChucDanh.value = user.chucDanh || 'Giáo viên';
+        if (editAccountStatus) editAccountStatus.value = user.accountStatus || 'active';
+        if (editIsAdmin) editIsAdmin.checked = Boolean(user.isAdmin);
         if (editPassword) editPassword.value = '';
 
         userEditModal.style.display = 'flex';

@@ -594,8 +594,8 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
         <h2 class="auth-title">Đăng nhập</h2>
         <form method="POST" action="Page/tai-khoan.php">
           <div class="input-group">
-            <label for="loginName">Tên đăng nhập</label>
-            <input type="text" id="loginName" name="TaiKhoan" placeholder="Nhập tên đăng nhập" required>
+            <label for="loginName">Số điện thoại</label>
+            <input type="text" id="loginName" name="TaiKhoan" inputmode="tel" autocomplete="username" placeholder="Nhập số điện thoại" required>
           </div>
           <div class="input-group">
             <label for="loginPass">Mật khẩu</label>
@@ -614,8 +614,8 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
         <h2 class="auth-title">Đăng ký</h2>
         <form id="serverRegisterForm" novalidate>
           <div class="input-group">
-            <label for="regName">Tên đăng nhập</label>
-            <input type="text" id="regName" name="username" placeholder="Nhập tên đăng nhập" required>
+            <label for="regName">Số điện thoại (dùng để đăng nhập)</label>
+            <input type="tel" id="regName" name="phone" inputmode="tel" autocomplete="tel" pattern="0[35789][0-9]{8}" placeholder="VD: 0912345678" required>
           </div>
           <div class="input-group">
             <label for="regEmail">Email</label>
@@ -663,7 +663,7 @@ if (!empty($conn) && function_exists('sqlsrv_query')) {
   </div>
   <script src="Javascript/toast.js?v=20260522"></script>
   <script src="Javascript/seb_api.js?v=20260520"></script>
-  <script src="Javascript/Java.js?v=20260520_logout"></script>
+  <script src="Javascript/Java.js?v=20261214"></script>
   <script>
     window.__subjects = <?php echo json_encode($__subjects, JSON_UNESCAPED_UNICODE); ?>;
     window.__server_auth_error = <?php echo json_encode($_SESSION['auth_error'] ?? ''); ?>;

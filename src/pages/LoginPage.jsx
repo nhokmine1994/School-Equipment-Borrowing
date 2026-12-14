@@ -29,7 +29,7 @@ export default function LoginPage() {
     try {
       const result = await api.loginUser(username.trim(), password);
       if (!result.success) {
-        setError(result.error || 'Tên đăng nhập hoặc mật khẩu không đúng.');
+        setError(result.error || 'Số điện thoại hoặc mật khẩu không đúng.');
         return;
       }
 
@@ -109,14 +109,14 @@ export default function LoginPage() {
 
           <div style={{ display: 'grid', gap: 6 }}>
             <label htmlFor="username" style={{ fontSize: 13.5, fontWeight: 600, color: '#334155' }}>
-              <i className="fas fa-user" style={{ marginRight: 6, color: '#0d8abc' }} />
-              Tên đăng nhập
+              <i className="fas fa-phone" style={{ marginRight: 6, color: '#0d8abc' }} />
+              Số điện thoại
             </label>
             <input
               id="username"
               type="text"
               autoComplete="username"
-              placeholder="Nhập tên tài khoản..."
+              placeholder="Nhập số điện thoại..."
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               required

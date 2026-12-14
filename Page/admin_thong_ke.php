@@ -39,7 +39,8 @@ if ($deviceStmt) {
 // Thiết bị đang ở ngoài kho: phiếu thường đang mượn + phiếu cố định đã giao giáo viên.
 // Kho.SoLuong chỉ là số còn trong kho nên phải cộng phần này để tổng thiết bị đủ khi kiểm kê.
 $outOfStock = seb_sum_out_of_stock($conn);
-$borrowedOutDevices = (int) $outOfStock['normal'];
+// Gồm cả thiết bị đang giữ cho yêu cầu "Chờ duyệt" (đã trừ kho ngay khi giáo viên gửi yêu cầu)
+$borrowedOutDevices = (int) $outOfStock['normal'] + (int) ($outOfStock['reserved'] ?? 0);
 $fixedDevices = (int) $outOfStock['fixed'];
 $totalDevices += $borrowedOutDevices + $fixedDevices;
 

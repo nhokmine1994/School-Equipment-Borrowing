@@ -218,7 +218,7 @@ export default function FloatingFeedbackWidget() {
           aria-modal="true"
           onClick={(e) => { if (e.target === e.currentTarget) setMode(null); }}
         >
-          <div className="maint-modal-dialog" style={{ maxWidth: 480 }}>
+          <div className="maint-modal-dialog" style={{ maxWidth: 480, width: 'calc(100vw - 24px)', boxSizing: 'border-box', overflowX: 'hidden' }}>
             <div className="maint-modal-head">
               <span
                 className="maint-modal-badge"
@@ -234,7 +234,7 @@ export default function FloatingFeedbackWidget() {
                 <i className="fas fa-xmark" />
               </button>
             </div>
-            <form className="maint-modal-body" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
+            <form className="maint-modal-body" onSubmit={handleSubmit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, overflowX: 'hidden' }}>
               {notice.text ? (
                 <div
                   style={{
@@ -251,28 +251,29 @@ export default function FloatingFeedbackWidget() {
               ) : null}
 
               {mode === 'damage' ? (
-                <div style={{ display: 'grid', gap: 5 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 5, minWidth: 0 }}>
                   <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Thiết bị gặp sự cố *</label>
                   <select
                     value={selectedDevice}
                     onChange={(e) => setSelectedDevice(e.target.value)}
                     required
-                    style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
+                    style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis' }}
                   >
                     <option value="">-- Chọn thiết bị bị hỏng --</option>
                     {devices.map((d) => {
                       const code = d.code || d.id || '';
                       const label = `${d.name || 'Thiết bị'} (${code})`;
+                      const shortLabel = label.length > 58 ? `${label.slice(0, 55)}…` : label;
                       return (
-                        <option key={`${code}-${d.name}`} value={label}>
-                          {label}
+                        <option key={`${code}-${d.name}`} value={label} title={label}>
+                          {shortLabel}
                         </option>
                       );
                     })}
                   </select>
                 </div>
               ) : (
-                <div style={{ display: 'grid', gap: 5 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 5, minWidth: 0 }}>
                   <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Tiêu đề lỗi / góp ý *</label>
                   <input
                     type="text"
@@ -280,12 +281,12 @@ export default function FloatingFeedbackWidget() {
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Ví dụ: Không bấm được nút mượn trên điện thoại..."
                     required
-                    style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
+                    style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
                   />
                 </div>
               )}
 
-              <div style={{ display: 'grid', gap: 5 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 5, minWidth: 0 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>
                   {mode === 'damage' ? 'Mô tả tình trạng hư hỏng *' : 'Mô tả chi tiết *'}
                 </label>
@@ -295,7 +296,7 @@ export default function FloatingFeedbackWidget() {
                   placeholder={mode === 'damage' ? 'Mô tả rõ lỗi hỏng (không lên nguồn, vỡ màn hình, mất tín hiệu...)' : 'Mô tả các bước gặp lỗi hoặc ý kiến đóng góp...'}
                   required
                   rows={4}
-                  style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, resize: 'vertical' }}
+                  style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, resize: 'vertical' }}
                 />
               </div>
 

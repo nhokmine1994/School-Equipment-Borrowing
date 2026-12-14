@@ -3,13 +3,36 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { setAuthStatus, setUser } from '../../store/slices/appSlice';
+import OnboardingTour, { openOnboardingTour } from '../OnboardingTour';
 
-const avatarStyle = {
+const avatarInitialsStyle = {
   width: '100%',
   height: '100%',
   borderRadius: '50%',
-  objectFit: 'cover',
+  background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+  color: '#ffffff',
+  fontWeight: 800,
+  fontSize: 14,
+  letterSpacing: '0.03em',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  userSelect: 'none',
+  lineHeight: 1,
 };
+
+function getAvatarInitials(name, fallback = 'ND') {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return fallback;
+  const parts = clean.split(' ').filter(Boolean);
+  if (parts.length >= 2) {
+    const first = Array.from(parts[0])[0] || '';
+    const last = Array.from(parts[parts.length - 1])[0] || '';
+    return (first + last).toLocaleUpperCase('vi-VN');
+  }
+  const chars = Array.from(parts[0]);
+  return (chars.slice(0, 2).join('') || fallback).toLocaleUpperCase('vi-VN');
+}
 
 const appBase = window.location.pathname.startsWith('/SEB') ? '/SEB' : '';
 
@@ -21,10 +44,22 @@ export default function LegacyHeader() {
   const [bellOpen, setBellOpen] = useState(false);
   const [bellViewedInSession, setBellViewedInSession] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  // Tải lại chuông khi người dùng đã xem thông báo "có lại" ở trang Kho cá nhân
+  useEffect(() => {
+    const onAck = () => setReloadTick((t) => t + 1);
+    window.addEventListener('seb:restock-ack', onAck);
+    return () => window.removeEventListener('seb:restock-ack', onAck);
+  }, []);
 
   const displayName = useMemo(
     () => user?.name || user?.display_name || user?.username || '',
     [user],
+  );
+  const avatarInitials = useMemo(
+    () => getAvatarInitials(displayName, 'ND'),
+    [displayName],
   );
   const isLoggedIn = Boolean(user?.username);
   const userRole = String(user?.role || '').toLowerCase();
@@ -36,11 +71,59 @@ export default function LegacyHeader() {
     }
     let active = true;
 
-    Promise.all([api.getBorrowList(), api.getDashboardSummary()]).then(([borrowRes, summaryRes]) => {
+    Promise.all([api.getBorrowList(), api.getDashboardSummary(), api.getPersonalList()]).then(([borrowRes, summaryRes, personalRes]) => {
       if (!active) return;
       const items = [];
+
+      // Thiết bị trong kho cá nhân đã từng hết và nay có lại
+      const personal = Array.isArray(personalRes?.data) ? personalRes.data : [];
+      personal.filter((d) => d.backInStock).forEach((d) => {
+        items.push({
+          id: `restock-${d.code || d.id}`,
+          title: `Đã có lại: ${d.name || 'Thiết bị'}`,
+          desc: `Kho hiện còn ${Number(d.quantity ?? 0)}. Bấm để mở Kho cá nhân và mượn.`,
+          type: 'success',
+          actionRequired: true,
+          to: '/personal',
+        });
+      });
       const borrows = Array.isArray(borrowRes?.data) ? borrowRes.data : [];
       const now = Date.now();
+
+      // Thông báo bàn giao thiết bị 🚩 Cố định mới cho người nhận (tắt sau khi bấm xem)
+      const fixedAckKey = `seb_fixed_ack_v1:${user?.username || ''}`;
+      let ackedFixedIds = [];
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(fixedAckKey) || '[]');
+        if (Array.isArray(parsed)) ackedFixedIds = parsed.map(String);
+      } catch {
+        ackedFixedIds = [];
+      }
+      const activeFixedBorrows = borrows.filter((b) =>
+        b.isFixed && /^(đã duyệt|approved|đang mượn|borrowed)$/i.test(String(b.borrowStatus || '').trim()),
+      );
+      activeFixedBorrows.forEach((b) => {
+        const fid = String(b.id || b.borrowId || b.soPhieuMuon || '');
+        if (fid && ackedFixedIds.includes(fid)) return;
+        const qty = Number(b.quantity ?? b.soLuong ?? 1);
+        const dueRaw = b.expectedReturn || b.hanTra || b.returnDate;
+        let dueLabel = '';
+        if (dueRaw) {
+          const dObj = new Date(dueRaw);
+          if (!Number.isNaN(dObj.getTime())) {
+            dueLabel = dObj.toLocaleDateString('vi-VN');
+          }
+        }
+        items.push({
+          id: `fixed-${fid || b.name}`,
+          fixedAckId: fid,
+          title: `🚩 Bàn giao cố định: ${b.name || b.item || 'Thiết bị'}${qty > 1 ? ` (SL: ${qty})` : ''}`,
+          desc: `Quản trị viên đã bàn giao thiết bị dài hạn cho bạn${dueLabel ? ` (hạn đến ${dueLabel})` : ''}. Bấm để xem chi tiết.`,
+          type: 'info',
+          actionRequired: true,
+          to: '/borrow',
+        });
+      });
 
       // Thông báo nhắc trả / quá hạn cho người dùng (và cả admin nếu có mượn)
       // Chỉ phiếu đang mượn thật (trạng thái PHIẾU = Đã duyệt), bỏ phiếu 🚩 Cố định (giao dài hạn, không nhắc trả).
@@ -102,9 +185,22 @@ export default function LegacyHeader() {
     });
 
     return () => { active = false; };
-  }, [isLoggedIn, userRole]);
+  }, [isLoggedIn, userRole, reloadTick]);
 
   const badgeCount = bellViewedInSession ? 0 : notifications.length;
+
+  const ackFixedHandover = (fixedAckId) => {
+    if (!fixedAckId || !user?.username) return;
+    const fixedAckKey = `seb_fixed_ack_v1:${user.username}`;
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(fixedAckKey) || '[]');
+      const next = Array.isArray(parsed) ? Array.from(new Set([...parsed.map(String), String(fixedAckId)])) : [String(fixedAckId)];
+      window.localStorage.setItem(fixedAckKey, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    setNotifications((prev) => prev.filter((item) => item.fixedAckId !== fixedAckId));
+  };
 
   const handleToggleBell = () => {
     setMenuOpen(false);
@@ -154,6 +250,18 @@ export default function LegacyHeader() {
             id="userProfileMenu"
             style={{ display: 'flex', alignItems: 'center', gap: 10, position: 'relative' }}
           >
+            <OnboardingTour username={user?.username} />
+            {/* Nút mở lại hướng dẫn sử dụng */}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Hướng dẫn sử dụng"
+              title="Hướng dẫn sử dụng"
+              data-tour="help"
+              onClick={() => { setMenuOpen(false); setBellOpen(false); openOnboardingTour(); }}
+            >
+              <i className="fas fa-question" />
+            </button>
             {/* Chuông thông báo cá nhân & quản trị */}
             <div style={{ position: 'relative' }}>
               <button
@@ -161,6 +269,7 @@ export default function LegacyHeader() {
                 className="icon-btn"
                 aria-label="Thông báo"
                 title="Thông báo"
+                data-tour="bell"
                 onClick={handleToggleBell}
                 style={{ position: 'relative' }}
               >
@@ -231,7 +340,7 @@ export default function LegacyHeader() {
                       </div>
                     ) : (
                       notifications.map((n) => {
-                        const color = n.type === 'danger' ? '#dc2626' : n.type === 'warn' ? '#d97706' : '#0284c7';
+                        const color = n.type === 'danger' ? '#dc2626' : n.type === 'warn' ? '#d97706' : n.type === 'success' ? '#16a34a' : '#0284c7';
                         const inner = (
                           <div
                             style={{
@@ -259,7 +368,10 @@ export default function LegacyHeader() {
                             key={n.id}
                             to={n.to || '/borrow'}
                             style={{ textDecoration: 'none', display: 'block' }}
-                            onClick={() => setBellOpen(false)}
+                            onClick={() => {
+                              if (n.fixedAckId) ackFixedHandover(n.fixedAckId);
+                              setBellOpen(false);
+                            }}
                           >
                             {inner}
                           </Link>
@@ -275,9 +387,13 @@ export default function LegacyHeader() {
               type="button"
               className="icon-btn avatar-btn"
               id="avatarBtn"
+              data-tour="avatar"
+              title={displayName}
+              aria-label={displayName || 'Tài khoản'}
+              style={{ padding: 0, overflow: 'hidden' }}
               onClick={() => { setBellOpen(false); setMenuOpen((value) => !value); }}
             >
-              <img src={`${appBase}/Images/avatar-demo.png`} alt="Avatar" style={avatarStyle} />
+              <span style={avatarInitialsStyle}>{avatarInitials}</span>
             </button>
             {menuOpen ? (
               <div
@@ -316,6 +432,14 @@ export default function LegacyHeader() {
                 <Link to="/borrow" className="dropdown-item" onClick={() => setMenuOpen(false)}>
                   <i className="fas fa-history" /> Lịch sử mượn/trả
                 </Link>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  style={{ border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                  onClick={() => { setMenuOpen(false); openOnboardingTour(); }}
+                >
+                  <i className="fas fa-circle-question" /> Hướng dẫn sử dụng
+                </button>
                 <a href="#settings" className="dropdown-item">
                   <i className="fas fa-cog" /> Cài đặt
                 </a>

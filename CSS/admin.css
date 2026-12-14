@@ -1281,3 +1281,115 @@ body.admin-theme {
     padding: 10px !important;
   }
 }
+
+/* ===================================================================
+ * Sửa giao diện mobile bảng quản trị (14/12/2026)
+ * Lỗi cũ: rule ".admin-table{min-width:600px}" phía trên ghi đè "min-width:0" của
+ * bản mobile → mỗi thẻ rộng 600px, bị cắt ("Reset m…"), nút xếp tầng lệch nhau.
+ * Khối này đặt CUỐI file để luôn thắng.
+ * =================================================================== */
+.admin-inline-form {
+  display: inline-block;
+  margin: 0;
+}
+.admin-cell-actions {
+  white-space: nowrap;
+}
+.admin-cell-actions > * + * {
+  margin-left: 8px;
+}
+
+@media (max-width: 760px) {
+  .admin-card-body,
+  .admin-table-wrap {
+    overflow-x: visible !important;
+  }
+  .admin-table-wrap {
+    border: none;
+  }
+  .admin-table,
+  .admin-table tbody {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .admin-table tbody tr {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 12px;
+  }
+  .admin-table tbody tr:hover {
+    transform: none;
+  }
+  .admin-table tbody td {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    align-items: flex-start;
+    text-align: right;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .admin-table tbody td::before {
+    text-align: left;
+  }
+  .admin-table tbody td:first-child {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  /* Chip trạng thái / role: dạng viên thuốc, không bị bóp tròn */
+  .admin-table tbody td .admin-chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border-radius: 999px;
+    width: auto;
+    height: auto;
+  }
+
+  /* Ô hành động: một hàng nút tự xuống dòng, không đẩy ra ngoài màn hình */
+  .admin-table tbody td.admin-cell-actions,
+  .admin-table tbody td[data-label="HÀNH ĐỘNG"] {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    white-space: normal;
+    text-align: left;
+  }
+  .admin-table tbody td.admin-cell-actions::before,
+  .admin-table tbody td[data-label="HÀNH ĐỘNG"]::before {
+    flex: 0 0 100%;
+    margin: 0 0 2px 0;
+  }
+  .admin-table tbody td.admin-cell-actions > * + * {
+    margin-left: 0;
+  }
+  .admin-table tbody td[data-label="HÀNH ĐỘNG"] .admin-actions {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 !important;
+    justify-content: flex-start;
+    width: auto;
+  }
+  .admin-table tbody td[data-label="HÀNH ĐỘNG"] .admin-btn {
+    display: inline-flex !important;
+    margin: 0 !important;
+    width: auto;
+    flex: 0 1 auto;
+    white-space: nowrap;
+    justify-content: center;
+  }
+  .admin-table tbody td[data-label="HÀNH ĐỘNG"] .admin-inline-form {
+    display: inline-flex;
+    margin: 0 !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .admin-table tbody td[data-label="HÀNH ĐỘNG"] .admin-btn {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+}

@@ -3,12 +3,19 @@ include '../connect.php';
 require_once 'admin_auth.php';
 require_admin();
 seb_require_admin_connection($conn, 'Tiếp nhận Báo hỏng & Báo lỗi');
+require_once __DIR__ . '/../components/seb_db.php';
 require_once __DIR__ . '/../components/admin_layout.php';
 
 $username = $_SESSION['user']['username'] ?? '';
 $message = '';
 $messageTone = 'success';
 $csrf_token = generate_csrf_token();
+
+$notifSchema = seb_admin_notifications_schema($conn);
+$colId = '[' . str_replace(']', ']]', $notifSchema['id']) . ']';
+$colType = '[' . str_replace(']', ']]', $notifSchema['type']) . ']';
+$colRead = '[' . str_replace(']', ']]', $notifSchema['is_read']) . ']';
+$colCreated = '[' . str_replace(']', ']]', $notifSchema['created']) . ']';
 
 $action = $_POST['action'] ?? '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action !== '') {
@@ -19,24 +26,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action !== '') {
         if ($action === 'acknowledge') {
             $id = (int) ($_POST['id'] ?? 0);
             if ($id > 0) {
-                $s = @sqlsrv_query($conn, "UPDATE AdminNotifications SET IsRead = 1 WHERE NotificationID = ?", [$id]);
-                if (!$s) {
-                    $s = @sqlsrv_query($conn, "UPDATE AdminNotifications SET IsRead = 1 WHERE ID = ?", [$id]);
-                }
+                $s = @sqlsrv_query($conn, "UPDATE AdminNotifications SET {$colRead} = 1 WHERE {$colId} = ?", [$id]);
                 $message = $s ? 'Đã tiếp nhận báo cáo và tắt thông báo.' : 'Cập nhật thất bại.';
                 $messageTone = $s ? 'success' : 'danger';
             }
         } elseif ($action === 'acknowledge_all') {
-            $s = @sqlsrv_query($conn, "UPDATE AdminNotifications SET IsRead = 1 WHERE LOWER(CAST(Type AS NVARCHAR(50))) IN (N'damage', N'bug') AND ISNULL(IsRead, 0) = 0");
+            $s = @sqlsrv_query($conn, "UPDATE AdminNotifications SET {$colRead} = 1 WHERE LOWER(LTRIM(RTRIM(CAST({$colType} AS NVARCHAR(50))))) IN (N'damage', N'bug') AND ISNULL(CAST({$colRead} AS INT), 0) = 0");
             $message = $s ? 'Đã tiếp nhận toàn bộ báo hỏng & báo lỗi và tắt thông báo.' : 'Cập nhật thất bại.';
             $messageTone = $s ? 'success' : 'danger';
         } elseif ($action === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
             if ($id > 0) {
-                $s = @sqlsrv_query($conn, "DELETE FROM AdminNotifications WHERE NotificationID = ?", [$id]);
-                if (!$s) {
-                    $s = @sqlsrv_query($conn, "DELETE FROM AdminNotifications WHERE ID = ?", [$id]);
-                }
+                $s = @sqlsrv_query($conn, "DELETE FROM AdminNotifications WHERE {$colId} = ?", [$id]);
                 $message = $s ? 'Đã xóa báo cáo.' : 'Xóa thất bại.';
                 $messageTone = $s ? 'success' : 'danger';
             }
@@ -46,10 +47,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action !== '') {
 
 $filter = trim((string) ($_GET['filter'] ?? 'all'));
 $reports = [];
-$stmt = @sqlsrv_query($conn, "SELECT * FROM AdminNotifications WHERE LOWER(CAST(Type AS NVARCHAR(50))) IN (N'damage', N'bug') ORDER BY IsRead ASC, CreatedAt DESC");
+$stmt = @sqlsrv_query($conn, "SELECT * FROM AdminNotifications WHERE LOWER(LTRIM(RTRIM(CAST({$colType} AS NVARCHAR(50))))) IN (N'damage', N'bug') ORDER BY ISNULL(CAST({$colRead} AS INT), 0) ASC, {$colCreated} DESC");
 if ($stmt) {
     while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
-        $reports[] = $row;
+        $reports[] = [
+            'id' => (int) ($row[$notifSchema['id']] ?? $row['MaThongBao'] ?? $row['NotificationID'] ?? $row['ID'] ?? 0),
+            'type' => strtolower(trim((string) ($row[$notifSchema['type']] ?? $row['LoaiThongBao'] ?? $row['Type'] ?? ''))),
+            'title' => (string) ($row[$notifSchema['title']] ?? $row['TieuDe'] ?? $row['Title'] ?? ''),
+            'message' => (string) ($row[$notifSchema['message']] ?? $row['LoiNhan'] ?? $row['Message'] ?? ''),
+            'created' => $row[$notifSchema['created']] ?? $row['ThoiGianTao'] ?? $row['CreatedAt'] ?? '',
+            'is_read' => !empty($row[$notifSchema['is_read']] ?? $row['TrangThai'] ?? $row['IsRead'] ?? 0),
+        ];
     }
 }
 
@@ -58,15 +66,15 @@ $unreadCount = 0;
 $damageCount = 0;
 $bugCount = 0;
 foreach ($reports as $r) {
-    $t = strtolower(trim((string) ($r['Type'] ?? '')));
-    if (empty($r['IsRead'])) $unreadCount++;
+    $t = $r['type'];
+    if (!$r['is_read']) $unreadCount++;
     if ($t === 'damage') $damageCount++;
     if ($t === 'bug') $bugCount++;
 }
 
 $filteredReports = array_values(array_filter($reports, function ($r) use ($filter) {
-    $t = strtolower(trim((string) ($r['Type'] ?? '')));
-    $isRead = !empty($r['IsRead']);
+    $t = $r['type'];
+    $isRead = $r['is_read'];
     if ($filter === 'damage') return $t === 'damage';
     if ($filter === 'bug') return $t === 'bug';
     if ($filter === 'unread') return !$isRead;
@@ -145,30 +153,30 @@ admin_render_page_intro(
         </thead>
         <tbody>
           <?php foreach ($filteredReports as $r):
-            $rid = (int) ($r['NotificationID'] ?? $r['ID'] ?? 0);
-            $isDamage = strtolower(trim((string) ($r['Type'] ?? ''))) === 'damage';
-            $isRead = !empty($r['IsRead']);
-            $created = $r['CreatedAt'] ?? '';
+            $rid = (int) ($r['id'] ?? 0);
+            $isDamage = ($r['type'] ?? '') === 'damage';
+            $isRead = !empty($r['is_read']);
+            $created = $r['created'] ?? '';
             $timeStr = (is_object($created) && method_exists($created, 'format')) ? $created->format('d/m/Y H:i') : (string) $created;
           ?>
             <tr style="<?php echo $isRead ? 'opacity:0.7;' : 'background:#fffbeb;'; ?>">
-              <td>
+              <td data-label="PHÂN LOẠI">
                 <span class="admin-chip <?php echo $isDamage ? 'admin-chip-warning' : 'admin-chip-danger'; ?>">
                   <i class="fas <?php echo $isDamage ? 'fa-screwdriver-wrench' : 'fa-bug'; ?>" style="margin-right:4px;"></i>
                   <?php echo $isDamage ? 'Báo hỏng' : 'Báo lỗi'; ?>
                 </span>
               </td>
-              <td>
-                <div style="font-weight:700;color:#0f172a;margin-bottom:3px;"><?php echo htmlspecialchars((string) ($r['Title'] ?? '')); ?></div>
-                <div style="font-size:13px;color:#475569;white-space:pre-wrap;"><?php echo htmlspecialchars((string) ($r['Message'] ?? '')); ?></div>
+              <td data-label="NỘI DUNG">
+                <div style="font-weight:700;color:#0f172a;margin-bottom:3px;"><?php echo htmlspecialchars((string) ($r['title'] ?? '')); ?></div>
+                <div style="font-size:13px;color:#475569;white-space:pre-wrap;"><?php echo htmlspecialchars((string) ($r['message'] ?? '')); ?></div>
               </td>
-              <td style="font-size:12.5px;color:#64748b;"><?php echo htmlspecialchars($timeStr); ?></td>
-              <td>
+              <td data-label="THỜI GIAN" style="font-size:12.5px;color:#64748b;"><?php echo htmlspecialchars($timeStr); ?></td>
+              <td data-label="TRẠNG THÁI">
                 <span class="admin-chip <?php echo $isRead ? 'admin-chip-success' : 'admin-chip-danger'; ?>">
                   <?php echo $isRead ? 'Đã tiếp nhận' : 'Chờ tiếp nhận'; ?>
                 </span>
               </td>
-              <td style="text-align:right;white-space:nowrap;">
+              <td data-label="HÀNH ĐỘNG" class="admin-cell-actions" style="text-align:right;white-space:nowrap;">
                 <?php if (!$isRead): ?>
                   <form method="POST" style="display:inline;margin:0;">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">

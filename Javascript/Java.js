@@ -108,8 +108,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     <form method="POST" action="${buildRoute('tai-khoan.php')}">
                         <input type="hidden" name="return" value="${window.location.pathname + window.location.search}">
                         <div class="input-group">
-                            <label for="loginName">Tên đăng nhập</label>
-                            <input type="text" id="loginName" name="TaiKhoan" placeholder="Nhập tên đăng nhập" required>
+                            <label for="loginName">Số điện thoại</label>
+                            <input type="text" id="loginName" name="TaiKhoan" inputmode="tel" autocomplete="username" placeholder="Nhập số điện thoại" required>
                         </div>
                         <div class="input-group">
                             <label for="loginPass">Mật khẩu</label>
@@ -126,16 +126,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     <h2 class="auth-title">Đăng ký</h2>
                     <form id="dynamicRegisterForm" novalidate>
                         <div class="input-group">
-                            <label for="regName">Tên đăng nhập</label>
-                            <input type="text" id="regName" name="username" placeholder="Nhập tên đăng nhập" required>
+                            <label for="regName">Số điện thoại (dùng để đăng nhập)</label>
+                            <input type="tel" id="regName" name="phone" inputmode="tel" autocomplete="tel" pattern="0[35789][0-9]{8}" placeholder="VD: 0912345678" required>
                         </div>
                         <div class="input-group">
                             <label for="regEmail">Email</label>
                             <input type="email" id="regEmail" name="email" placeholder="Nhập email">
-                        </div>
-                        <div class="input-group">
-                            <label for="regPhone">SĐT</label>
-                            <input type="tel" id="regPhone" name="phone" placeholder="Nhập số điện thoại">
                         </div>
                                     <div class="input-group">
                                         <label for="regMonHoc">Môn học</label>
@@ -765,13 +761,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const username = (registerForm.querySelector('#regName')?.value || '').trim();
             const email = (registerForm.querySelector('#regEmail')?.value || '').trim();
-            const phone = (registerForm.querySelector('#regPhone')?.value || '').trim();
+            // SĐT chính là tên đăng nhập (ô #regName)
+            const phone = (registerForm.querySelector('#regPhone')?.value || username).replace(/[\s.\-]/g, '');
             const boMon = (registerForm.querySelector('#regMonHoc')?.value || '').trim();
             const password = registerForm.querySelector('#regPass')?.value || '';
             const confirm = registerForm.querySelector('#regPassConfirm')?.value || '';
 
             if (!username || !password) {
-                if (typeof sebShowMessage === 'function') sebShowMessage('Vui lòng nhập tài khoản và mật khẩu.', 'warn'); else alert('Vui lòng nhập tài khoản và mật khẩu.');
+                if (typeof sebShowMessage === 'function') sebShowMessage('Vui lòng nhập số điện thoại và mật khẩu.', 'warn'); else alert('Vui lòng nhập số điện thoại và mật khẩu.');
+                return;
+            }
+            if (!/^(\+?84|0)(3|5|7|8|9)\d{8}$/.test(phone)) {
+                if (typeof sebShowMessage === 'function') sebShowMessage('Số điện thoại không hợp lệ (10 số, bắt đầu 03, 05, 07, 08, 09).', 'warn'); else alert('Số điện thoại không hợp lệ.');
                 return;
             }
             if (password !== confirm) {
@@ -784,7 +785,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             try {
-                await window.sebApi.register({ username, email, phone, password, fullName: username, boMon });
+                await window.sebApi.register({ username: phone, email, phone, password, boMon });
                 // Show confirmation and ensure modal is fully closed even if auth was previously locked
                 if (typeof window.sebShowPendingApproval === 'function') {
                     window.sebShowPendingApproval('Yêu cầu đăng ký của bạn đã được gửi và đang chờ quản trị viên duyệt. Bạn sẽ được thông báo khi tài khoản được chấp nhận.');

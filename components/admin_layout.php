@@ -15,7 +15,7 @@ function admin_render_head(string $pageTitle): void
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="../CSS/main.css">
-  <link rel="stylesheet" href="../CSS/admin.css">
+  <link rel="stylesheet" href="../CSS/admin.css?v=20261214">
 </head>
 HTML;
 }
@@ -23,12 +23,15 @@ HTML;
 function admin_render_shell_open(string $username = '', string $containerClass = ''): void
 {
     $extraClass = trim($containerClass) !== '' ? ' ' . htmlspecialchars(trim($containerClass), ENT_QUOTES, 'UTF-8') : '';
+    $sessionDisplay = trim((string) ($_SESSION['user']['display_name'] ?? $_SESSION['user']['name'] ?? $_SESSION['user']['full_name'] ?? ''));
+    $resolvedName = $sessionDisplay !== '' ? $sessionDisplay : trim($username);
     $userBadge = '';
-    if ($username !== '') {
-        $userLabel = htmlspecialchars($username, ENT_QUOTES, 'UTF-8');
+    if ($resolvedName !== '') {
+        $userLabel = htmlspecialchars($resolvedName, ENT_QUOTES, 'UTF-8');
+        $titleAttr = htmlspecialchars($username !== '' && $username !== $resolvedName ? "Tài khoản quản trị ({$username})" : 'Tài khoản quản trị', ENT_QUOTES, 'UTF-8');
         $userBadge = <<<HTML
       <div class="header-right admin-header-meta">
-        <span class="admin-user-badge" title="Tài khoản quản trị">
+        <span class="admin-user-badge" title="{$titleAttr}">
           <i class="fas fa-user-shield" aria-hidden="true"></i>
           <span>{$userLabel}</span>
         </span>
@@ -73,13 +76,23 @@ function admin_render_nav(string $active = ''): void
     echo '<div class="admin-sidebar-title">Quản trị SEB</div>';
     echo '<nav class="admin-sidebar-nav">';
 
+    global $conn;
+    $unreadReportBadge = 0;
+    if (!empty($conn) && function_exists('seb_count_unread_admin_reports')) {
+        $unreadReportBadge = seb_count_unread_admin_reports($conn);
+    }
+
     foreach ($items as $key => $item) {
         $href = htmlspecialchars($item[0], ENT_QUOTES, 'UTF-8');
         $label = htmlspecialchars($item[1], ENT_QUOTES, 'UTF-8');
         $icon = htmlspecialchars($item[2], ENT_QUOTES, 'UTF-8');
         $isActive = ($active === $key) || ($active === 'tin_tuc_page_news' && $key === 'news');
         $class = 'admin-side-link' . ($isActive ? ' active' : '');
-        echo "<a class=\"{$class}\" href=\"{$href}\" aria-label=\"{$label}\" title=\"{$label}\"><i class=\"fas {$icon}\" aria-hidden=\"true\"></i><span>{$label}</span></a>";
+        $badgeHtml = '';
+        if ($key === 'reports' && $unreadReportBadge > 0) {
+            $badgeHtml = '<span style="margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;">' . $unreadReportBadge . '</span>';
+        }
+        echo "<a class=\"{$class}\" href=\"{$href}\" aria-label=\"{$label}\" title=\"{$label}\"><i class=\"fas {$icon}\" aria-hidden=\"true\"></i><span>{$label}</span>{$badgeHtml}</a>";
     }
 
     echo '<div class="admin-sidebar-sep"></div>';

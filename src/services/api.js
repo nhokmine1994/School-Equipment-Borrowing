@@ -314,6 +314,39 @@ export const api = {
     }
   },
 
+  // Giáo viên tự hủy yêu cầu mượn đang chờ duyệt (thiết bị được trả lại kho)
+  cancelBorrowRequest: async (borrowId) => {
+    try {
+      const response = await fetch(`${API_BASE}?action=borrow_cancel`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ borrowId }),
+      });
+      const payload = await response.json().catch(() => null);
+      return response.ok
+        ? { success: true, data: payload ?? null }
+        : { success: false, error: payload?.error || 'Không hủy được yêu cầu.' };
+    } catch {
+      return { success: false, error: 'Không kết nối được máy chủ.' };
+    }
+  },
+
+  // Đã xem thông báo "thiết bị trong kho cá nhân đã có lại" (bỏ trống maThietBi = tất cả)
+  ackPersonalRestock: async (maThietBi = '') => {
+    try {
+      const response = await fetch(`${API_BASE}?action=personal_restock_ack`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ maThietBi }),
+      });
+      return { success: Boolean(response.ok) };
+    } catch {
+      return { success: false };
+    }
+  },
+
   removePersonalDevice: async (id) => {
     try {
       const response = await fetch(`${API_BASE}?action=personal_remove`, {

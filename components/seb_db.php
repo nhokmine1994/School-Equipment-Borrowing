@@ -661,7 +661,8 @@ function seb_fetch_devices_map($conn)
         $code = (string) ($device['code'] ?? $key);
         $id = (string) ($device['id'] ?? '');
         $map[$key]['fixedQuantity'] = (int) ($out['fixed_by_device'][$code] ?? $out['fixed_by_device'][$id] ?? 0);
-        $map[$key]['borrowedQuantity'] = (int) ($out['normal_by_device'][$code] ?? $out['normal_by_device'][$id] ?? 0);
+        $map[$key]['borrowedQuantity'] = (int) ($out['normal_by_device'][$code] ?? $out['normal_by_device'][$id] ?? 0)
+            + (int) ($out['reserved_by_device'][$code] ?? $out['reserved_by_device'][$id] ?? 0);
     }
 
     return $map;
@@ -1087,7 +1088,13 @@ function seb_load_index_dashboard_stats($conn)
         }
     }
 
-    $statusInfo = seb_resolve_phieu_muon_status_column($conn);
+    // Ưu tiên cột chữ TinhTrangMuon (cột được thao tác duyệt ghi). Chỉ dùng cột số khi không có cột chữ.
+    $statusInfo = seb_resolve_phieu_muon_text_status_column($conn);
+    if (!empty($statusInfo['ok'])) {
+        $statusInfo = ['ok' => false];
+    } else {
+        $statusInfo = seb_resolve_phieu_muon_status_column($conn);
+    }
     $approvedStatus = seb_resolve_borrow_status_id($conn, 'approved');
     if (!empty($statusInfo['ok']) && !empty($approvedStatus['ok'])) {
         $statusCol = '[' . str_replace(']', ']]', $statusInfo['column']) . ']';
@@ -1136,10 +1143,11 @@ function seb_load_index_dashboard_stats($conn)
     }
 
     // Kho.SoLuong chỉ là số còn trong kho. Tổng thiết bị = trong kho + đang ở ngoài kho
-    // (phiếu thường đang mượn + phiếu cố định đã giao) để kiểm kê luôn đủ.
+    // (phiếu thường đang mượn + phiếu cố định đã giao + phiếu chờ duyệt đang giữ hàng) để kiểm kê luôn đủ.
     $out = seb_sum_out_of_stock($conn);
     $stats['fixed_devices'] = (int) $out['fixed'];
-    $stats['total_devices'] += (int) $out['normal'] + (int) $out['fixed'];
+    $stats['pending_devices'] = (int) $out['reserved'];
+    $stats['total_devices'] += (int) $out['normal'] + (int) $out['fixed'] + (int) $out['reserved'];
 
     if ($stats['ready_devices'] === 0 && $stats['total_devices'] > 0) {
         $stats['ready_devices'] = max(0, $stats['total_devices'] - $stats['borrowed_devices'] - $stats['maintenance_devices'] - $stats['fixed_devices']);
@@ -1159,10 +1167,10 @@ function seb_fetch_recent_phieu_muon($conn, $limit = 9)
     }
 
     $limit = max(1, (int) $limit);
-    $statusInfo = seb_resolve_phieu_muon_status_column($conn);
-    $statusSelect = !empty($statusInfo['ok'])
-        ? ('pm.[' . str_replace(']', ']]', $statusInfo['column']) . '] AS TinhTrangMuon')
-        : 'pm.TinhTrangMuon';
+    $statusReadCol = seb_phieu_muon_status_read_column($conn);
+    $statusSelect = $statusReadCol !== ''
+        ? ('pm.[' . str_replace(']', ']]', $statusReadCol) . '] AS TinhTrangMuon')
+        : "N'' AS TinhTrangMuon";
     $sql = "SELECT TOP ($limit)
                 pm.SoPhieuMuon,
                 pm.MaThietBi,
@@ -1210,10 +1218,10 @@ function seb_fetch_recent_phieu_muon($conn, $limit = 9)
 
 function seb_fetch_phieu_muon_by_user($conn, $taiKhoan)
 {
-    $statusInfo = seb_resolve_phieu_muon_status_column($conn);
-    $statusSelect = !empty($statusInfo['ok'])
-        ? ('[' . str_replace(']', ']]', $statusInfo['column']) . '] AS TinhTrangMuon')
-        : 'TinhTrangMuon';
+    $statusReadCol = seb_phieu_muon_status_read_column($conn);
+    $statusSelect = $statusReadCol !== ''
+        ? ('[' . str_replace(']', ']]', $statusReadCol) . '] AS TinhTrangMuon')
+        : "N'' AS TinhTrangMuon";
     $loaiSelect = seb_phieu_muon_has_loai_phieu($conn) ? ", ISNULL(LoaiPhieu, N'Thường') AS LoaiPhieu" : ", N'Thường' AS LoaiPhieu";
     $sql = 'SELECT SoPhieuMuon, TenThietBi, MaThietBi, SoLuong, NgayMuon, HanTra, ' . $statusSelect . $loaiSelect . '
             FROM PhieuMuon
@@ -1257,9 +1265,58 @@ function seb_fetch_phieu_muon_by_user($conn, $taiKhoan)
 }
 
 /**
+ * Xác định tên cột thực tế của bảng AdminNotifications (hỗ trợ cả schema tiếng Việt
+ * MaThongBao/LoaiThongBao/TieuDe/LoiNhan/ThoiGianTao/TrangThai lẫn schema tiếng Anh).
+ */
+function seb_admin_notifications_schema($conn)
+{
+    $columns = seb_get_table_columns_info($conn, 'AdminNotifications');
+    $pick = static function (array $candidates, string $fallback) use ($columns) {
+        foreach ($candidates as $cand) {
+            $lower = strtolower($cand);
+            if (isset($columns[$lower])) {
+                return $columns[$lower]['name'] ?? $cand;
+            }
+        }
+        return $fallback;
+    };
+
+    return [
+        'columns' => $columns,
+        'id' => $pick(['MaThongBao', 'NotificationID', 'ID'], 'MaThongBao'),
+        'type' => $pick(['LoaiThongBao', 'Type'], 'LoaiThongBao'),
+        'title' => $pick(['TieuDe', 'Title'], 'TieuDe'),
+        'message' => $pick(['LoiNhan', 'Message'], 'LoiNhan'),
+        'link' => $pick(['Link'], 'Link'),
+        'created' => $pick(['ThoiGianTao', 'CreatedAt'], 'ThoiGianTao'),
+        'is_read' => $pick(['TrangThai', 'IsRead'], 'TrangThai'),
+    ];
+}
+
+function seb_count_unread_admin_reports($conn)
+{
+    if (empty($conn) || !function_exists('sqlsrv_query')) {
+        return 0;
+    }
+    $sc = seb_admin_notifications_schema($conn);
+    if (empty($sc['columns'])) {
+        return 0;
+    }
+    $typeCol = '[' . str_replace(']', ']]', $sc['type']) . ']';
+    $readCol = '[' . str_replace(']', ']]', $sc['is_read']) . ']';
+    $stmt = @sqlsrv_query(
+        $conn,
+        "SELECT COUNT(*) AS c FROM AdminNotifications WHERE LOWER(LTRIM(RTRIM(CAST({$typeCol} AS NVARCHAR(50))))) IN (N'damage', N'bug') AND ISNULL(CAST({$readCol} AS INT), 0) = 0"
+    );
+    if ($stmt && ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC))) {
+        return (int) ($row['c'] ?? 0);
+    }
+    return 0;
+}
+
+/**
  * Ghi một thông báo quản trị (báo hỏng / báo lỗi) vào AdminNotifications.
- * Nếu bảng đã có cột NguoiGui / MaThietBi (sql/2026_12_admin_notifications_khoa_ngoai.sql) thì lưu kèm
- * người gửi và mã thiết bị để truy vết; mã chỉ được ghi khi có thật trong Kho (đúng ràng buộc khóa ngoại).
+ * Hỗ trợ tự nhận diện cột tiếng Việt hoặc tiếng Anh; ghi kèm NguoiGui / MaThietBi nếu tồn tại.
  */
 function seb_insert_admin_report($conn, $type, $title, $message, $reporter = null, $maThietBi = null)
 {
@@ -1267,8 +1324,16 @@ function seb_insert_admin_report($conn, $type, $title, $message, $reporter = nul
         return false;
     }
 
-    $columns = seb_get_table_columns_info($conn, 'AdminNotifications');
-    $sqlCols = ['Type', 'Title', 'Message', 'Link', 'CreatedAt', 'IsRead'];
+    $sc = seb_admin_notifications_schema($conn);
+    $columns = $sc['columns'];
+    $sqlCols = [
+        '[' . str_replace(']', ']]', $sc['type']) . ']',
+        '[' . str_replace(']', ']]', $sc['title']) . ']',
+        '[' . str_replace(']', ']]', $sc['message']) . ']',
+        '[' . str_replace(']', ']]', $sc['link']) . ']',
+        '[' . str_replace(']', ']]', $sc['created']) . ']',
+        '[' . str_replace(']', ']]', $sc['is_read']) . ']',
+    ];
     $sqlVals = ['?', '?', '?', "'admin_bao_cao.php'", 'GETDATE()', '0'];
     $params = [(string) $type, (string) $title, (string) $message];
 
@@ -1276,7 +1341,7 @@ function seb_insert_admin_report($conn, $type, $title, $message, $reporter = nul
     if ($reporter !== '' && isset($columns['nguoigui'])) {
         $exists = @sqlsrv_query($conn, 'SELECT 1 FROM TaiKhoan WHERE TaiKhoan = ?', [$reporter]);
         if ($exists && sqlsrv_fetch_array($exists, SQLSRV_FETCH_ASSOC)) {
-            $sqlCols[] = 'NguoiGui';
+            $sqlCols[] = '[NguoiGui]';
             $sqlVals[] = '?';
             $params[] = $reporter;
         }
@@ -1286,14 +1351,25 @@ function seb_insert_admin_report($conn, $type, $title, $message, $reporter = nul
     if ($maThietBi !== '' && isset($columns['mathietbi'])) {
         $exists = @sqlsrv_query($conn, 'SELECT 1 FROM Kho WHERE MaThietBi = ?', [$maThietBi]);
         if ($exists && sqlsrv_fetch_array($exists, SQLSRV_FETCH_ASSOC)) {
-            $sqlCols[] = 'MaThietBi';
+            $sqlCols[] = '[MaThietBi]';
             $sqlVals[] = '?';
             $params[] = $maThietBi;
         }
     }
 
     $sql = 'INSERT INTO AdminNotifications (' . implode(', ', $sqlCols) . ') VALUES (' . implode(', ', $sqlVals) . ')';
-    return @sqlsrv_query($conn, $sql, $params) !== false;
+    $ok = @sqlsrv_query($conn, $sql, $params) !== false;
+
+    // Đồng bộ sang bảng ThongBaoAdmin (nếu có) để trang Tổng quan quản trị cũng hiện thông báo mới nhất
+    if ($ok && !empty(seb_get_table_columns_info($conn, 'ThongBaoAdmin'))) {
+        @sqlsrv_query(
+            $conn,
+            "INSERT INTO ThongBaoAdmin (LoaiThongBao, TieuDe, LoiNhan, Link) VALUES (?, ?, ?, ?)",
+            [(string) $type, (string) $title, (string) $message, 'admin_bao_cao.php']
+        );
+    }
+
+    return $ok;
 }
 
 /* ======================================================================
@@ -1375,7 +1451,8 @@ function seb_school_year_end($fromDate = null)
  */
 function seb_sum_out_of_stock($conn)
 {
-    $result = ['normal' => 0, 'fixed' => 0, 'fixed_by_device' => [], 'normal_by_device' => []];
+    // reserved = phiếu "Chờ duyệt" đã trừ kho ngay khi gửi yêu cầu (cột DaTruKho = 1)
+    $result = ['normal' => 0, 'fixed' => 0, 'reserved' => 0, 'fixed_by_device' => [], 'normal_by_device' => [], 'reserved_by_device' => []];
     if (empty($conn) || !function_exists('sqlsrv_query')) {
         return $result;
     }
@@ -1385,21 +1462,33 @@ function seb_sum_out_of_stock($conn)
     }
     $statusSql = '[' . str_replace(']', ']]', $statusCol) . ']';
     $loaiSql = seb_phieu_muon_has_loai_phieu($conn) ? "ISNULL([LoaiPhieu], N'Thường')" : "N'Thường'";
+    $flagSql = seb_phieu_muon_has_da_tru_kho($conn) ? 'CAST(ISNULL([DaTruKho], 0) AS INT)' : '0';
     $stmt = @sqlsrv_query(
         $conn,
-        "SELECT MaThietBi, {$statusSql} AS TrangThai, {$loaiSql} AS LoaiPhieu, ISNULL(SUM(CAST(SoLuong AS INT)), 0) AS SoLuong
+        "SELECT MaThietBi, {$statusSql} AS TrangThai, {$loaiSql} AS LoaiPhieu, {$flagSql} AS DaTruKho, ISNULL(SUM(CAST(SoLuong AS INT)), 0) AS SoLuong
          FROM PhieuMuon
-         GROUP BY MaThietBi, {$statusSql}, {$loaiSql}"
+         GROUP BY MaThietBi, {$statusSql}, {$loaiSql}, {$flagSql}"
     );
     if ($stmt === false) {
         return $result;
     }
     while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
-        if (seb_borrow_status_canonical($row['TrangThai'] ?? '') !== 'approved') {
-            continue;
+        $st = seb_borrow_status_canonical($row['TrangThai'] ?? '');
+        if (trim((string) ($row['TrangThai'] ?? '')) === '') {
+            $st = 'pending';
         }
         $qty = max(0, (int) ($row['SoLuong'] ?? 0));
         $ma = trim((string) ($row['MaThietBi'] ?? ''));
+        if ($st === 'pending' && (int) ($row['DaTruKho'] ?? 0) === 1) {
+            $result['reserved'] += $qty;
+            if ($ma !== '') {
+                $result['reserved_by_device'][$ma] = ($result['reserved_by_device'][$ma] ?? 0) + $qty;
+            }
+            continue;
+        }
+        if ($st !== 'approved') {
+            continue;
+        }
         $kind = seb_is_fixed_loai($row['LoaiPhieu'] ?? '') ? 'fixed' : 'normal';
         $result[$kind] += $qty;
         if ($ma !== '') {
@@ -1407,4 +1496,393 @@ function seb_sum_out_of_stock($conn)
         }
     }
     return $result;
+}
+
+/* ======================================================================
+ * TRẠNG THÁI PHIẾU MƯỢN — GHI ĐỒNG BỘ MỌI CỘT (sửa lỗi duyệt 14/12/2026)
+ * Một số CSDL có CẢ cột chữ TinhTrangMuon LẪN một cột số (vd MaTinhTrang).
+ * Trước đây thao tác duyệt chỉ ghi cột chữ, còn danh sách / thống kê lại đọc cột số
+ * → bấm Duyệt xong phiếu vẫn hiện "Chờ duyệt". Từ nay mọi lần ghi đều ghi cả hai cột,
+ * mọi lần đọc đều ưu tiên cột chữ (seb_phieu_muon_status_read_column).
+ * ==================================================================== */
+
+/** Đoạn "SET ..." để ghi trạng thái $key vào mọi cột trạng thái của PhieuMuon. */
+function seb_phieu_muon_status_set_sql($conn, $key)
+{
+    $key = seb_borrow_status_canonical($key);
+    if ($key === '') {
+        return ['ok' => false, 'error' => 'Trạng thái mới không hợp lệ.'];
+    }
+
+    $sets = [];
+    $params = [];
+    $textInfo = seb_resolve_phieu_muon_text_status_column($conn);
+    $textCol = !empty($textInfo['ok']) ? strtolower((string) $textInfo['column']) : '';
+    if ($textCol !== '') {
+        $sets[] = '[' . str_replace(']', ']]', $textInfo['column']) . '] = ?';
+        $params[] = seb_borrow_status_labels()[$key];
+    }
+
+    $numInfo = seb_resolve_phieu_muon_status_column($conn);
+    if (!empty($numInfo['ok']) && strtolower((string) $numInfo['column']) !== $textCol) {
+        $numId = seb_resolve_borrow_status_id($conn, $key);
+        if (empty($numId['ok'])) {
+            $numId = ['ok' => true, 'id' => seb_borrow_status_codes()[$key]];
+        }
+        $sets[] = '[' . str_replace(']', ']]', $numInfo['column']) . '] = ?';
+        $params[] = (int) $numId['id'];
+    }
+
+    if (empty($sets)) {
+        return ['ok' => false, 'error' => 'Không xác định được cột trạng thái của PhieuMuon.'];
+    }
+
+    return ['ok' => true, 'sql' => implode(', ', $sets), 'params' => $params];
+}
+
+/** CSDL đã có cột PhieuMuon.DaTruKho chưa (sql/2026_12_14_tru_kho_khi_gui_yeu_cau.sql). */
+function seb_phieu_muon_has_da_tru_kho($conn)
+{
+    $cols = seb_get_table_columns_info($conn, 'PhieuMuon');
+    return isset($cols['datrukho']);
+}
+
+/** CSDL đã có cột KhoCaNhan.ChoCoLai chưa (sql/2026_12_14_thong_bao_co_lai_kho_ca_nhan.sql). */
+function seb_kho_ca_nhan_has_cho_co_lai($conn)
+{
+    $cols = seb_get_table_columns_info($conn, 'KhoCaNhan');
+    return isset($cols['chocolai']);
+}
+
+/**
+ * Khi một thiết bị vừa hết trong kho: đánh dấu "đang chờ có lại" cho mọi người có thiết bị đó
+ * trong kho cá nhân, để khi kho có lại họ nhận thông báo. Không làm gì nếu chưa có cột ChoCoLai.
+ */
+function seb_mark_personal_waiting_if_empty($conn, $maThietBi)
+{
+    $maThietBi = trim((string) $maThietBi);
+    if ($maThietBi === '' || !seb_kho_ca_nhan_has_cho_co_lai($conn)) {
+        return;
+    }
+    $dev = seb_resolve_kho_ca_nhan_device_column($conn);
+    if (empty($dev['ok'])) {
+        return;
+    }
+    $col = '[' . str_replace(']', ']]', $dev['column']) . ']';
+    @sqlsrv_query(
+        $conn,
+        "UPDATE KhoCaNhan SET ChoCoLai = 1
+         WHERE {$col} = ? AND ISNULL(ChoCoLai, 0) = 0
+           AND EXISTS (SELECT 1 FROM Kho WHERE MaThietBi = ? AND ISNULL(SoLuong, 0) <= 0)",
+        [$maThietBi, $maThietBi]
+    );
+}
+
+/**
+ * Trừ $qty thiết bị $ma khỏi Kho (đã ở trong transaction). Khóa dòng kho rồi trừ có điều kiện
+ * "SoLuong >= qty" trong cùng câu UPDATE để không bao giờ âm kho khi nhiều người mượn cùng lúc.
+ */
+function seb_kho_take($conn, $ma, $qty)
+{
+    $khoCols = seb_get_table_columns_info($conn, 'Kho');
+    $idExpr = isset($khoCols['id']) ? 'ID' : (isset($khoCols['idthietbi']) ? 'IDThietBi' : 'NULL');
+    $khoStmt = sqlsrv_query($conn, "SELECT {$idExpr} AS DeviceNumericId, TenThietBi, SoLuong FROM Kho WITH (UPDLOCK, ROWLOCK) WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2", [$ma]);
+    $kho = $khoStmt ? sqlsrv_fetch_array($khoStmt, SQLSRV_FETCH_ASSOC) : null;
+    if ($khoStmt) {
+        sqlsrv_free_stmt($khoStmt);
+    }
+    if (!$kho) {
+        return ['ok' => false, 'error' => 'Không tìm thấy thiết bị ' . $ma . ' đang hoạt động trong kho.'];
+    }
+    $con = (int) ($kho['SoLuong'] ?? 0);
+    if ($con < $qty) {
+        return ['ok' => false, 'error' => "Không đủ số lượng {$ma} trong kho (còn {$con}, cần {$qty}).", 'remaining' => $con];
+    }
+    $upd = sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = SoLuong - ? WHERE MaThietBi = ? AND ISNULL(IDActive, 2) = 2 AND SoLuong >= ?', [$qty, $ma, $qty]);
+    if ($upd === false) {
+        return ['ok' => false, 'error' => seb_sql_error_message('Trừ kho thất bại.')];
+    }
+    if (sqlsrv_rows_affected($upd) === 0) {
+        return ['ok' => false, 'error' => "Không đủ số lượng {$ma} trong kho."];
+    }
+    return [
+        'ok' => true,
+        'id' => isset($kho['DeviceNumericId']) && is_numeric($kho['DeviceNumericId']) ? (int) $kho['DeviceNumericId'] : null,
+        'name' => (string) ($kho['TenThietBi'] ?? $ma),
+        'remaining' => $con - $qty,
+    ];
+}
+
+/** Cộng trả $qty thiết bị $ma về Kho (đã ở trong transaction). */
+function seb_kho_give_back($conn, $ma, $qty)
+{
+    $upd = sqlsrv_query($conn, 'UPDATE Kho SET SoLuong = ISNULL(SoLuong, 0) + ? WHERE MaThietBi = ?', [$qty, $ma]);
+    if ($upd === false) {
+        return ['ok' => false, 'error' => seb_sql_error_message('Cộng lại kho thất bại.')];
+    }
+    return ['ok' => true];
+}
+
+/**
+ * Giáo viên gửi yêu cầu mượn: TRỪ KHO NGAY và tạo phiếu "Chờ duyệt" trong MỘT transaction.
+ * Phiếu được đánh dấu DaTruKho = 1; khi admin từ chối / giáo viên hủy / trả thì cộng lại kho.
+ * Nếu CSDL chưa có cột DaTruKho thì giữ cách cũ (chỉ tạo phiếu, trừ kho khi duyệt).
+ */
+function seb_create_borrow_request_reserved($conn, $taiKhoan, $deviceId, $deviceCode, $tenThietBi, $soLuong, $hanTra = null)
+{
+    $soLuong = (int) $soLuong;
+    if ($soLuong < 1) {
+        return ['ok' => false, 'error' => 'Số lượng phải từ 1 trở lên.'];
+    }
+    if (!seb_phieu_muon_has_da_tru_kho($conn)) {
+        $res = seb_create_borrow_request($conn, $taiKhoan, $deviceId, $deviceCode, $tenThietBi, $soLuong, $hanTra);
+        if (!empty($res['ok'])) {
+            $res['reserved'] = false;
+        }
+        return $res;
+    }
+
+    $ma = trim((string) ($deviceCode !== '' && $deviceCode !== null ? $deviceCode : $deviceId));
+    if (sqlsrv_begin_transaction($conn) === false) {
+        return ['ok' => false, 'error' => 'Không mở được transaction.'];
+    }
+    $take = seb_kho_take($conn, $ma, $soLuong);
+    if (empty($take['ok'])) {
+        sqlsrv_rollback($conn);
+        return $take;
+    }
+    $created = seb_create_borrow_request($conn, $taiKhoan, $deviceId, $deviceCode, $tenThietBi, $soLuong, $hanTra);
+    if (empty($created['ok'])) {
+        sqlsrv_rollback($conn);
+        return $created;
+    }
+    $mark = sqlsrv_query($conn, 'UPDATE PhieuMuon SET DaTruKho = 1 WHERE SoPhieuMuon = ?', [$created['soPhieuMuon']]);
+    if ($mark === false) {
+        $err = seb_sql_error_message('Không đánh dấu được phiếu đã trừ kho.');
+        sqlsrv_rollback($conn);
+        return ['ok' => false, 'error' => $err];
+    }
+    if (sqlsrv_commit($conn) === false) {
+        sqlsrv_rollback($conn);
+        return ['ok' => false, 'error' => 'Lưu yêu cầu mượn thất bại.'];
+    }
+    if ((int) $take['remaining'] <= 0) {
+        seb_mark_personal_waiting_if_empty($conn, $ma);
+    }
+    $created['reserved'] = true;
+    $created['remaining'] = (int) $take['remaining'];
+    return $created;
+}
+
+/**
+ * Giáo viên tự hủy yêu cầu mượn đang "Chờ duyệt" của chính mình: xóa phiếu và trả lại kho
+ * (nếu phiếu đã trừ kho). Không hủy được phiếu đã duyệt / đã xử lý.
+ */
+function seb_cancel_own_borrow_request($conn, $taiKhoan, $soPhieu)
+{
+    $soPhieu = trim((string) $soPhieu);
+    $taiKhoan = trim((string) $taiKhoan);
+    if ($soPhieu === '' || $taiKhoan === '') {
+        return ['ok' => false, 'error' => 'Thiếu mã phiếu.'];
+    }
+    $statusCol = seb_phieu_muon_status_read_column($conn);
+    if ($statusCol === '') {
+        return ['ok' => false, 'error' => 'Không xác định được cột trạng thái.'];
+    }
+    $hasFlag = seb_phieu_muon_has_da_tru_kho($conn);
+    $flagSel = $hasFlag ? 'ISNULL(DaTruKho, 0)' : '0';
+    $statusSql = '[' . str_replace(']', ']]', $statusCol) . ']';
+
+    if (sqlsrv_begin_transaction($conn) === false) {
+        return ['ok' => false, 'error' => 'Không mở được transaction.'];
+    }
+    $stmt = sqlsrv_query(
+        $conn,
+        "SELECT MaThietBi, SoLuong, TaiKhoan, {$statusSql} AS TrangThai, {$flagSel} AS DaTruKho FROM PhieuMuon WITH (UPDLOCK, ROWLOCK) WHERE SoPhieuMuon = ?",
+        [$soPhieu]
+    );
+    $rows = [];
+    while ($stmt && ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC))) {
+        $rows[] = $r;
+    }
+    if (empty($rows)) {
+        sqlsrv_rollback($conn);
+        return ['ok' => false, 'error' => 'Không tìm thấy phiếu mượn.'];
+    }
+    foreach ($rows as $r) {
+        if (strcasecmp(trim((string) ($r['TaiKhoan'] ?? '')), $taiKhoan) !== 0) {
+            sqlsrv_rollback($conn);
+            return ['ok' => false, 'error' => 'Bạn chỉ hủy được phiếu của chính mình.'];
+        }
+        $k = seb_borrow_status_canonical($r['TrangThai'] ?? '');
+        if ($k !== '' && $k !== 'pending') {
+            sqlsrv_rollback($conn);
+            return ['ok' => false, 'error' => 'Phiếu đã được xử lý, không hủy được nữa.'];
+        }
+    }
+    foreach ($rows as $r) {
+        $ma = trim((string) ($r['MaThietBi'] ?? ''));
+        $qty = (int) ($r['SoLuong'] ?? 0);
+        if ((int) ($r['DaTruKho'] ?? 0) === 1 && $ma !== '' && $qty > 0) {
+            $back = seb_kho_give_back($conn, $ma, $qty);
+            if (empty($back['ok'])) {
+                sqlsrv_rollback($conn);
+                return $back;
+            }
+        }
+    }
+    if (sqlsrv_query($conn, 'DELETE FROM PhieuMuon WHERE SoPhieuMuon = ? AND TaiKhoan = ?', [$soPhieu, $taiKhoan]) === false) {
+        $err = seb_sql_error_message('Không hủy được phiếu.');
+        sqlsrv_rollback($conn);
+        return ['ok' => false, 'error' => $err];
+    }
+    if (sqlsrv_commit($conn) === false) {
+        sqlsrv_rollback($conn);
+        return ['ok' => false, 'error' => 'Lưu thay đổi thất bại.'];
+    }
+    return ['ok' => true];
+}
+
+/* ======================================================================
+ * SỐ ĐIỆN THOẠI LÀM TÊN ĐĂNG NHẬP (14/12/2026)
+ * ==================================================================== */
+
+/** Chuẩn hóa SĐT Việt Nam: bỏ khoảng trắng / dấu chấm / gạch, +84 hoặc 84 → 0. */
+function seb_normalize_phone($value)
+{
+    $p = preg_replace('/[\s\.\-\(\)]/', '', (string) $value);
+    if (strpos($p, '+84') === 0) {
+        $p = '0' . substr($p, 3);
+    } elseif (strpos($p, '84') === 0 && strlen($p) === 11) {
+        $p = '0' . substr($p, 2);
+    }
+    return $p;
+}
+
+/** SĐT di động Việt Nam hợp lệ: 10 số, bắt đầu 03, 05, 07, 08, 09. */
+function seb_is_valid_phone($phone)
+{
+    return (bool) preg_match('/^0(3|5|7|8|9)\d{8}$/', (string) $phone);
+}
+
+/**
+ * SĐT đã được dùng chưa (làm tên đăng nhập HOẶC làm SĐT của tài khoản khác).
+ * $exceptAccount: bỏ qua chính tài khoản đang sửa.
+ */
+function seb_phone_in_use($conn, $phone, $exceptAccount = '')
+{
+    $stmt = sqlsrv_query(
+        $conn,
+        'SELECT TOP 1 TaiKhoan FROM TaiKhoan WHERE (TaiKhoan = ? OR SoDienThoai = ?) AND TaiKhoan <> ?',
+        [$phone, $phone, (string) $exceptAccount]
+    );
+    $row = $stmt ? sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC) : null;
+    return $row ? (string) $row['TaiKhoan'] : '';
+}
+
+/* ======================================================================
+ * THÔNG BÁO "ĐÃ CÓ LẠI" CHO KHO CÁ NHÂN (14/12/2026) — cột KhoCaNhan.ChoCoLai
+ *   ChoCoLai = 1: thiết bị này đã hết hàng khi nằm trong kho cá nhân, người dùng đang chờ có lại.
+ *   Khi kho có lại (SoLuong > 0) và ChoCoLai = 1 → báo "Đã có lại" cho người dùng.
+ *   Người dùng bấm xem → personal_restock_ack đặt lại ChoCoLai = 0.
+ * ==================================================================== */
+
+/** @return array<string,bool> [mã thiết bị viết thường => đang chờ có lại] */
+function seb_personal_waiting_map($conn, $taiKhoan, array $items = [])
+{
+    $map = [];
+    if (!seb_kho_ca_nhan_has_cho_co_lai($conn)) {
+        return $map;
+    }
+    $dev = seb_resolve_kho_ca_nhan_device_column($conn);
+    if (empty($dev['ok'])) {
+        return $map;
+    }
+    $col = '[' . str_replace(']', ']]', $dev['column']) . ']';
+
+    // Thiết bị đang hết hàng (vd admin sửa số lượng về 0) → bắt đầu chờ
+    foreach ($items as $it) {
+        $code = trim((string) ($it['code'] ?? $it['id'] ?? ''));
+        if ($code !== '' && (int) ($it['quantity'] ?? 0) <= 0) {
+            @sqlsrv_query($conn, "UPDATE KhoCaNhan SET ChoCoLai = 1 WHERE TaiKhoan = ? AND {$col} = ? AND ISNULL(ChoCoLai, 0) = 0", [$taiKhoan, $code]);
+        }
+    }
+
+    $stmt = @sqlsrv_query($conn, "SELECT {$col} AS Ma FROM KhoCaNhan WHERE TaiKhoan = ? AND ISNULL(ChoCoLai, 0) = 1", [$taiKhoan]);
+    while ($stmt && ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC))) {
+        $ma = strtolower(trim((string) ($r['Ma'] ?? '')));
+        if ($ma !== '') {
+            $map[$ma] = true;
+        }
+    }
+    return $map;
+}
+
+/** Tắt thông báo "có lại" của một thiết bị ($maThietBi rỗng = mọi thiết bị đang còn hàng). */
+function seb_personal_restock_ack($conn, $taiKhoan, $maThietBi = '')
+{
+    if (!seb_kho_ca_nhan_has_cho_co_lai($conn)) {
+        return;
+    }
+    $dev = seb_resolve_kho_ca_nhan_device_column($conn);
+    if (empty($dev['ok'])) {
+        return;
+    }
+    $col = '[' . str_replace(']', ']]', $dev['column']) . ']';
+    $maThietBi = trim((string) $maThietBi);
+    if ($maThietBi !== '') {
+        @sqlsrv_query($conn, "UPDATE KhoCaNhan SET ChoCoLai = 0 WHERE TaiKhoan = ? AND {$col} = ?", [$taiKhoan, $maThietBi]);
+        return;
+    }
+    @sqlsrv_query(
+        $conn,
+        "UPDATE kc SET ChoCoLai = 0 FROM KhoCaNhan kc
+         WHERE kc.TaiKhoan = ? AND ISNULL(kc.ChoCoLai, 0) = 1
+           AND EXISTS (SELECT 1 FROM Kho k WHERE k.MaThietBi = kc.{$col} AND ISNULL(k.SoLuong, 0) > 0)",
+        [$taiKhoan]
+    );
+}
+
+/**
+ * Tìm tài khoản để đăng nhập: khớp đúng tên đăng nhập trước (tài khoản cũ như "admin" vẫn dùng được);
+ * nếu không có thì coi chuỗi nhập là SĐT: tìm tài khoản có tên đăng nhập = SĐT, rồi tài khoản có
+ * SoDienThoai = SĐT (chỉ khi đúng MỘT tài khoản, để không đăng nhập nhầm khi SĐT bị trùng).
+ * @return array|null dòng TaiKhoan, hoặc null; false nếu lỗi SQL
+ */
+function seb_find_login_account($conn, $login)
+{
+    $login = trim((string) $login);
+    if ($login === '') {
+        return null;
+    }
+    $stmt = @sqlsrv_query($conn, 'SELECT * FROM TaiKhoan WHERE TaiKhoan = ?', [$login]);
+    if ($stmt === false) {
+        return false;
+    }
+    $row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
+    if ($row) {
+        return $row;
+    }
+
+    $phone = seb_normalize_phone($login);
+    if (!seb_is_valid_phone($phone)) {
+        return null;
+    }
+    if ($phone !== $login) {
+        $stmt = @sqlsrv_query($conn, 'SELECT * FROM TaiKhoan WHERE TaiKhoan = ?', [$phone]);
+        $row = $stmt ? sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC) : null;
+        if ($row) {
+            return $row;
+        }
+    }
+    $cols = seb_get_table_columns_info($conn, 'TaiKhoan');
+    if (!isset($cols['sodienthoai'])) {
+        return null;
+    }
+    $stmt = @sqlsrv_query($conn, 'SELECT TOP 2 * FROM TaiKhoan WHERE SoDienThoai = ?', [$phone]);
+    $rows = [];
+    while ($stmt && ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC))) {
+        $rows[] = $r;
+    }
+    return count($rows) === 1 ? $rows[0] : null;
 }

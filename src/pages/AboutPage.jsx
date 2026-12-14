@@ -105,7 +105,7 @@ export default function AboutPage() {
                 <div className="equipment-info">
                   <div className="equipment-time">Về chúng tôi</div>
                   <div className="equipment-img-box">
-                    <img src={`${appBase}/Images/conghau-avatar.jpg`} alt="Về chúng tôi" />
+                    <img src={`${appBase}/Images/about-team.jpg`} alt="Về chúng tôi" />
                   </div>
                   <div className="equipment-name">Đội ngũ phát triển</div>
                   <div className="team-contact">

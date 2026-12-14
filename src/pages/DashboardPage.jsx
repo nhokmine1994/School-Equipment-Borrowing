@@ -31,7 +31,7 @@ const statCards = [
   { label: 'Tổng thiết bị', key: 'total_devices', icon: 'fas fa-boxes-stacked', color: '#0284c7', bg: '#e0f2fe', link: '/devices', desc: 'Gồm cả thiết bị giao cố định' },
   { label: 'Sẵn sàng', key: 'ready_devices', icon: 'fas fa-circle-check', color: '#059669', bg: '#d1fae5', link: '/devices', desc: 'Có thể mượn ngay' },
   { label: 'Đang cho mượn', key: 'borrowed_devices', icon: 'fas fa-hand-holding', color: '#d97706', bg: '#fef3c7', link: '/borrow', desc: 'Đang được sử dụng' },
-  { label: 'Chờ phê duyệt', key: 'pending_requests', icon: 'fas fa-hourglass-half', color: '#7c3aed', bg: '#ede9fe', link: '/borrow', desc: 'Phiếu cần xử lý' },
+  { label: 'Chờ phê duyệt', key: 'pending_devices', icon: 'fas fa-hourglass-half', color: '#7c3aed', bg: '#ede9fe', link: '/borrow', desc: 'Thiết bị đang giữ chờ duyệt' },
   { label: 'Đang bảo trì', key: 'maintenance_devices', icon: 'fas fa-tools', color: '#dc2626', bg: '#fee2e2', link: '/devices', desc: 'Đang sửa chữa' },
   { label: 'Người dùng', key: 'total_users', icon: 'fas fa-users', color: '#0891b2', bg: '#cffafe', desc: 'Tài khoản hệ thống' },
 ];
@@ -103,18 +103,24 @@ export default function DashboardPage() {
 
   const ready = Number(summary.ready_devices || 0);
   const borrowed = Number(summary.borrowed_devices || 0);
+  const pendingDev = Number(summary.pending_devices || 0);
+  const fixedDev = Number(summary.fixed_devices || 0);
   const maint = Number(summary.maintenance_devices || 0);
-  const denom = ready + borrowed + maint;
+  const denom = ready + borrowed + pendingDev + fixedDev + maint;
 
   const borrowedPct = denom > 0 ? Math.round((borrowed / denom) * 100) : 0;
+  const pendingPct = denom > 0 ? Math.round((pendingDev / denom) * 100) : 0;
+  const fixedPct = denom > 0 ? Math.round((fixedDev / denom) * 100) : 0;
   const maintPct = denom > 0 ? Math.round((maint / denom) * 100) : 0;
-  const readyPct = denom > 0 ? Math.max(0, 100 - borrowedPct - maintPct) : 0;
+  const readyPct = denom > 0 ? Math.max(0, 100 - borrowedPct - pendingPct - fixedPct - maintPct) : 0;
 
   // SVG Donut chart geometry
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
   const readyDash = (readyPct / 100) * circumference;
   const borrowedDash = (borrowedPct / 100) * circumference;
+  const pendingDash = (pendingPct / 100) * circumference;
+  const fixedDash = (fixedPct / 100) * circumference;
   const maintDash = (maintPct / 100) * circumference;
 
   // Top 5 categories from live devices list
@@ -168,17 +174,6 @@ export default function DashboardPage() {
               Tổng quan thời gian thực về kho thiết bị, tỷ lệ sử dụng và các hoạt động mượn/trả tại THCS Bình Sơn.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Link to="/devices" style={{ padding: '10px 18px', borderRadius: 10, background: '#ffffff', color: '#0369a1', fontWeight: 700, textDecoration: 'none', fontSize: 13.5, boxShadow: '0 6px 14px rgba(15,23,42,0.16)' }}>
-              <i className="fas fa-plus-circle" style={{ marginRight: 6 }} />Mượn thiết bị
-            </Link>
-            <Link to="/personal" style={{ padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.15)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.32)' }}>
-              <i className="fas fa-user-check" style={{ marginRight: 6 }} />Kho cá nhân
-            </Link>
-            <Link to="/borrow" style={{ padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.15)', color: '#ffffff', fontWeight: 600, textDecoration: 'none', fontSize: 13.5, border: '1px solid rgba(255,255,255,0.32)' }}>
-              <i className="fas fa-history" style={{ marginRight: 6 }} />Lịch sử mượn
-            </Link>
-          </div>
         </div>
 
         {/* 1.5 Thanh tìm kiếm nhanh thiết bị */}
@@ -199,6 +194,7 @@ export default function DashboardPage() {
             <button
               type="button"
               className="search-icon-right"
+              data-tour="qr-btn"
               style={{ background: 'none', border: 0, cursor: 'pointer', color: '#0284c7', fontSize: 18, padding: '0 6px' }}
               title="Quét mã QR thiết bị"
               aria-label="Quét mã QR thiết bị"
@@ -218,7 +214,12 @@ export default function DashboardPage() {
         {/* 2. 6 KPI Stat Cards with Soft-Tinted Icon Badges */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 155px), 1fr))', gap: 14, minWidth: 0 }}>
           {statCards.map((card) => {
-            const val = summary[card.key];
+            const val = card.key === 'pending_devices'
+              ? (summary.pending_devices ?? summary.pending_requests)
+              : summary[card.key];
+            const descText = card.key === 'pending_devices'
+              ? `${Number(summary.pending_requests || 0).toLocaleString('vi-VN')} phiếu cần xử lý`
+              : card.desc;
             const inner = (
               <article
                 className="page-card"
@@ -253,7 +254,7 @@ export default function DashboardPage() {
                   <div style={{ fontSize: 26, fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
                     {val != null ? Number(val).toLocaleString('vi-VN') : '...'}
                   </div>
-                  <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{card.desc}</div>
+                  <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{descText}</div>
                 </div>
               </article>
             );
@@ -304,10 +305,32 @@ export default function DashboardPage() {
                     cy="74"
                     r={radius}
                     fill="none"
+                    stroke="#7c3aed"
+                    strokeWidth="18"
+                    strokeDasharray={`${pendingDash} ${circumference}`}
+                    strokeDashoffset={-(readyDash + borrowedDash)}
+                  />
+                  {fixedDev > 0 ? (
+                    <circle
+                      cx="74"
+                      cy="74"
+                      r={radius}
+                      fill="none"
+                      stroke="#0284c7"
+                      strokeWidth="18"
+                      strokeDasharray={`${fixedDash} ${circumference}`}
+                      strokeDashoffset={-(readyDash + borrowedDash + pendingDash)}
+                    />
+                  ) : null}
+                  <circle
+                    cx="74"
+                    cy="74"
+                    r={radius}
+                    fill="none"
                     stroke="#ef4444"
                     strokeWidth="18"
                     strokeDasharray={`${maintDash} ${circumference}`}
-                    strokeDashoffset={-(readyDash + borrowedDash)}
+                    strokeDashoffset={-(readyDash + borrowedDash + pendingDash + fixedDash)}
                   />
                 </svg>
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -316,7 +339,7 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gap: 12, minWidth: 160 }}>
+              <div style={{ display: 'grid', gap: 10, minWidth: 170 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#10b981' }} />
@@ -331,6 +354,22 @@ export default function DashboardPage() {
                   </span>
                   <strong>{borrowed.toLocaleString('vi-VN')} ({borrowedPct}%)</strong>
                 </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#7c3aed' }} />
+                    Chờ duyệt
+                  </span>
+                  <strong>{pendingDev.toLocaleString('vi-VN')} ({pendingPct}%)</strong>
+                </div>
+                {fixedDev > 0 ? (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#0284c7' }} />
+                      Giao cố định
+                    </span>
+                    <strong>{fixedDev.toLocaleString('vi-VN')} ({fixedPct}%)</strong>
+                  </div>
+                ) : null}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 13.5 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444' }} />

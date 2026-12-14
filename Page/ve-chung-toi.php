@@ -421,23 +421,23 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
             data-role="PROJECT MANAGER"
             data-phone="0344655621"
             data-email="525000458@lachong.edu.vn"
-            data-image="../Images/conghau-avatar.jpg"
+            data-image="../Images/conghau-avatar.jpg?v=20261215"
             data-note="Điều phối tiến độ và định hướng tổng thể dự án SEB.">
             <span class="member-role">PROJECT MANAGER</span>
-            <img class="member-photo" src="../Images/conghau-avatar.jpg" alt="Phạm Công Hậu">
+            <img class="member-photo" src="../Images/conghau-avatar.jpg?v=20261215" alt="Phạm Công Hậu">
             <span class="member-name">PHẠM CÔNG HẬU</span>
           </button>
 
           <button class="member-card" type="button"
-            data-name="LÒ VĂN DUẪN"
+            data-name="LÒ VĂN DUẨN"
             data-role="SOFTWARE DEVELOPER"
             data-phone="0947478016"
             data-email="minhduan29s4@gmail.com"
             data-image="../Images/duan.png"
             data-note="Phát triển chức năng cốt lõi và tối ưu hiệu năng hệ thống.">
             <span class="member-role">SOFTWARE DEVELOPER</span>
-            <img class="member-photo" src="../Images/duan.png" alt="Lò Văn Duẫn">
-            <span class="member-name">LÒ VĂN DUẪN</span>
+            <img class="member-photo" src="../Images/duan.png" alt="Lò Văn Duẩn">
+            <span class="member-name">LÒ VĂN DUẨN</span>
           </button>
 
           <button class="member-card add-member" type="button" data-add="true">
@@ -666,7 +666,7 @@ $username = $is_logged_in ? (string) $_SESSION['user']['username'] : '';
     });
   </script>
 
-  <script src="../Javascript/Java.js?v=20260519_6"></script>
+  <script src="../Javascript/Java.js?v=20261214"></script>
 </body>
 
 </html>
